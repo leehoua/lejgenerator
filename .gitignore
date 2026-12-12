@@ -23,5 +23,10 @@ dist-ssr
 *.sln
 *.sw?
 
-# SQLite database
+# SQLite database (local fallback) and database settings: never commit the token
 data/
+.env
+.env.*
+!.env.example
+
+.vercel

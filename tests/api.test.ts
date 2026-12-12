@@ -7,6 +7,7 @@ import JSZip from 'jszip';
 import ref from './fixtures/python-reference.json';
 import { createApp } from '../server/app';
 import { openDb, type DB } from '../server/db';
+import { findCatch, generateMatches, lavXuj, toPairsCsv, type HTF } from '../shared/lej';
 
 let db: DB;
 let server: Server;
@@ -19,6 +20,7 @@ const api = async (path: string, init?: RequestInit) => {
 };
 const post = (path: string, body: unknown) =>
   api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const countRows = async (sql: string, ...args: number[]) => Number((await db.execute({ sql, args })).rows[0].n);
 const uploadText = (name: string, text: string) => {
   const fd = new FormData();
   fd.append('file', new Blob([text], { type: 'text/plain' }), name);
@@ -26,7 +28,7 @@ const uploadText = (name: string, text: string) => {
 };
 
 beforeAll(async () => {
-  db = openDb(':memory:');
+  db = await openDb(':memory:');
   server = createApp(db).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -95,6 +97,29 @@ describe('tools match the Python version through the API', () => {
     expect((await api(`/api/datasets/${ds.id}/download`)).body).toBe(c.out);
     expect((await api(`/api/lavxuj/download?start=${start}&end=${end}`)).body).toBe(c.out);
   });
+});
+
+describe('large data files (several compressed blocks)', () => {
+  it('gives the same results as running the whole file at once', async () => {
+    const lines = [...lavXuj(5, 6)]; // 219,604 lines, about 1.3 MB: 3 blocks
+    const text = lines.join('\n') + '\n';
+    const up = await uploadText('big.txt', text);
+    expect(up.body.line_count).toBe(lines.length);
+    expect(await countRows('SELECT COUNT(*) AS n FROM data_file_blocks WHERE file_id = ?', up.body.id)).toBeGreaterThan(1);
+    expect((await api(`/api/datasets/${up.body.id}/download`)).body).toBe(text);
+
+    const c = ref.main[2];
+    const expected = generateMatches(lines, { lej: c.lej, catches: c.catches, htf: c.htf as HTF });
+    const { body: run } = await post('/api/runs/main', { datasetId: up.body.id, lej: c.lej, catches: c.catches, htf: c.htf, prefix: 'Big' });
+    for (const level of [2, 3, 4, 5]) {
+      expect((await api(`/api/runs/${run.id}/download?level=${level}`)).body).toBe(toPairsCsv(expected[level]));
+    }
+    const f = await post('/api/runs/find', { datasetId: up.body.id, lej: c.lej[0], catch: '4', outName: 'big' });
+    expect((await api(`/api/runs/${f.body.id}/download`)).body).toBe([...findCatch(lines, c.lej[0], 4)].join(''));
+
+    for (const r of [run, f.body]) await api(`/api/runs/${r.id}`, { method: 'DELETE' });
+    await api(`/api/datasets/${up.body.id}`, { method: 'DELETE' });
+  }, 60_000);
 });
 
 describe('previous outs', () => {
@@ -175,13 +200,13 @@ describe('validation and history', () => {
     const find = runs.find((r: { tool: string }) => r.tool === 'find');
 
     await api(`/api/datasets/${datasetId}`, { method: 'DELETE' });
-    expect(db.prepare('SELECT COUNT(*) FROM dataset_lines WHERE dataset_id = ?').pluck().get(datasetId)).toBe(0);
+    expect(await countRows('SELECT COUNT(*) AS n FROM data_file_blocks WHERE file_id = ?', datasetId)).toBe(0);
     // Stored results still download; Find Catch needs its data file.
     const main = runs.find((r: { tool: string }) => r.tool === 'main');
     expect((await api(`/api/runs/${main.id}/download?level=2`)).res.status).toBe(200);
     expect((await api(`/api/runs/${find.id}/download`)).res.status).toBe(410);
 
     await api(`/api/runs/${main.id}`, { method: 'DELETE' });
-    expect(db.prepare('SELECT COUNT(*) FROM run_results WHERE run_id = ?').pluck().get(main.id)).toBe(0);
+    expect(await countRows('SELECT COUNT(*) AS n FROM run_blocks WHERE run_id = ?', main.id)).toBe(0);
   });
 });

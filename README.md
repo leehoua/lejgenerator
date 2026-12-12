@@ -3,7 +3,24 @@
 A web version of the Tkinter **Lej Generator** app. It has two parts:
 
 - A **React + Vite** frontend in `src/`.
-- A small **Node/Express** server in `server/` that runs the calculations and stores everything in a **SQLite** database file.
+- A small **Node/Express** server in `server/` that runs the calculations and stores everything in a **Turso** (SQLite) database, or in a local SQLite file when no Turso settings are given.
+
+## Connect the database (Turso on Vercel)
+
+The app reads two settings, the same names Vercel's Turso integration creates:
+
+| Setting | Example |
+| --- | --- |
+| `TURSO_DATABASE_URL` | `libsql://lej-generator-yourname.turso.io` |
+| `TURSO_AUTH_TOKEN` | a long token starting with `eyJ` |
+
+1. Copy `.env.example` to a new file named `.env` in this folder.
+2. Fill in the two values. Find them in Vercel under your project's **Storage** tab: open the Turso database, then the **.env.local** tab. You can also run `vercel env pull .env.local` in this folder; the app reads `.env.local` as well as `.env`.
+3. Run `npm run db:check`. It connects, creates the tables if needed, and shows how many outs, data files and runs are stored.
+
+`.env` and `.env.local` are in `.gitignore`, so the token is never committed. When the app runs on Vercel itself, it uses the variables the integration added to the project instead of a file.
+
+If neither setting is present, the app uses a local file, `data/lej.db`, so it still works offline. To keep that file somewhere else, set `LEJ_DB=path\to\file.db`.
 
 ## Run it
 
@@ -11,8 +28,11 @@ Requires [Node.js](https://nodejs.org) 20 or newer.
 
 ```bash
 npm install
+npm run db:check   # optional: confirm the database connection
 npm run dev        # open http://localhost:5173
 ```
+
+The server prints which database it's using when it starts.
 
 `npm run dev` starts both the API server (port 3001) and the Vite dev server (port 5173). Vite forwards `/api` calls to the server.
 
@@ -23,21 +43,21 @@ npm run build
 npm start          # open http://localhost:3001
 ```
 
-The database is created automatically at `data/lej.db`. To keep it somewhere else, set `LEJ_DB=path\to\file.db`. To use another port, set `PORT`. To back up your data, copy `data/lej.db` while the app is stopped. To start fresh, delete the file.
+The tables are created automatically on first start. To use another port, set `PORT`.
 
-**Tests:** run `npm test` to check every tool against the original Python output (56 tests).
+**Tests:** run `npm test` to check every tool against the original Python output (57 tests).
 
-If `npm install` fails on Windows while building `better-sqlite3`, you're probably on a Node version too new for a prebuilt binary. Install the current LTS version of Node.js and try again.
-
-## What's stored in SQLite
+## What's stored in the database
 
 | Table | Contents |
 | --- | --- |
-| `datasets` | Saved data files: uploaded `.txt` combination lists and Lav-Xuj sets generated in the app. |
-| `dataset_lines` | The lines of each data file, in order. |
-| `runs` | Every Generate run (Lej Generator, Khiav 1 Lav Xuj, Find Catch): the tool, the data file it used, and the inputs as JSON. |
-| `run_results` | The matched pairs of each run (Match 2 and up, or the 1 Lav Xuj matches). |
+| `data_files` | Saved data files: uploaded `.txt` combination lists and Lav-Xuj sets generated in the app. |
+| `data_file_blocks` | The lines of each data file, in order, as compressed blocks of about 512 KB. |
+| `generate_runs` | Every Generate run: the tool, the data file it used, and the inputs as JSON. |
+| `run_blocks` | The matched pairs of each run (Match 2 and up), as compressed blocks. |
 | `outs` | Previous outs: each draw's 20 numbers and its date. |
+
+Data files and results are stored as compressed blocks instead of one row per line. Over the network this keeps an upload to a few requests, and it keeps Turso's row reads low: a 10,000-line file is one row, not 10,000.
 
 This changes how the app works:
 
@@ -56,7 +76,9 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 | Path | What it is |
 | --- | --- |
 | `shared/lej.ts` | All calculation code ported from the Python files. The server and browser both use it. |
-| `server/db.ts` | SQLite schema and queries. |
+| `server/env.ts` | Reads the database settings from `.env` / `.env.local` or the environment. |
+| `server/db.ts` | Database schema and queries (`@libsql/client`, for Turso or a local file). |
+| `server/check.ts` | `npm run db:check`: tests the connection. |
 | `server/app.ts` | API routes: data files, runs and downloads. |
 | `server/index.ts` | Starts the server, and serves the built React app in production. |
 | `src/components/LejGenerator.tsx` | Main window (`LejGenerator.py`). |
@@ -64,7 +86,7 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 | `src/components/Records.tsx` | Data files and History pages. |
 | `src/components/PreviousOuts.tsx` | Previous outs page. |
 | `src/components/ui.tsx` | Shared pieces, including the digit cells used for every 20-digit entry. |
-| `tests/` | Logic tests and API tests (on a temporary SQLite database), compared with output from the original Python code. |
+| `tests/` | Logic tests and API tests (on a temporary in-memory database), compared with output from the original Python code. |
 
 ## Using the app
 

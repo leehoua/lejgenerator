@@ -1,4 +1,4 @@
-// HTTP API. createApp() takes the database so tests can use a throwaway one.
+// HTTP API. createApp() takes the database (Turso or a local file) so tests can use a throwaway one.
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import JSZip from 'jszip';
@@ -19,23 +19,28 @@ import {
   safeFileName,
   stripSpaces,
   toPairsCsv,
+  uniqueSorted,
   validateHTF,
   validateLavXuj,
   validateLej,
   validateMainInput,
 } from '../shared/lej';
 import {
-  datasetLines,
+  datasetBlocks,
+  deleteDataFile,
+  deleteOut,
+  deleteRun,
   getDataset,
   getOut,
-  insertOuts,
-  listOuts,
   getRun,
   insertDataset,
+  insertOuts,
   insertRun,
   listDatasets,
+  listOuts,
   listRuns,
   runResults,
+  updateOut,
   type DB,
   type RunRow,
 } from './db';
@@ -66,43 +71,48 @@ function attachment(res: Response, fileName: string, type: string) {
 }
 
 /** Write lines to the response in ~1 MB chunks, so large files never sit in memory. */
-function streamLines(res: Response, lines: Iterable<string>, suffix = '') {
+async function streamLines(res: Response, blocks: Iterable<Iterable<string>> | AsyncIterable<Iterable<string>>, suffix = '') {
   let buf = '';
-  for (const l of lines) {
-    buf += l + suffix;
-    if (buf.length > 1 << 20) {
-      res.write(buf);
-      buf = '';
+  for await (const block of blocks) {
+    for (const l of block) {
+      buf += l + suffix;
+      if (buf.length > 1 << 20) {
+        res.write(buf);
+        buf = '';
+      }
     }
   }
   res.end(buf);
 }
+
+/** Wrap a plain line generator as blocks, for streamLines. */
+const asBlocks = (lines: Iterable<string>) => [lines];
 
 export function createApp(db: DB) {
   const app = express();
   const upload = multer({ dest: path.join(os.tmpdir(), 'lej-uploads') });
   app.use(express.json({ limit: '1mb' }));
 
-  const dataset = (raw: unknown) => {
-    const d = getDataset(db, id(raw));
+  const dataset = async (raw: unknown) => {
+    const d = await getDataset(db, id(raw));
     if (!d) throw new HttpError(404, 'That data file no longer exists. Choose another one.');
     return d;
   };
 
   // ------------------------------------------------------------------ data files
 
-  app.get('/api/datasets', (_req, res) => {
-    res.json(listDatasets(db));
+  app.get('/api/datasets', async (_req, res) => {
+    res.json(await listDatasets(db));
   });
 
-  app.post('/api/datasets', upload.single('file'), (req, res) => {
+  app.post('/api/datasets', upload.single('file'), async (req, res) => {
     const file = req.file;
     if (!file) throw new HttpError(400, 'Choose a .txt file to upload.');
     try {
       const name = String(req.body?.name || file.originalname || 'data.txt');
-      const ds = insertDataset(db, name, 'upload', readFileLines(file.path));
+      const ds = await insertDataset(db, name, 'upload', readFileLines(file.path));
       if (ds.line_count === 0) {
-        db.prepare('DELETE FROM datasets WHERE id = ?').run(ds.id);
+        await deleteDataFile(db, ds.id);
         throw new HttpError(400, 'That file is empty.');
       }
       res.status(201).json(ds);
@@ -111,7 +121,7 @@ export function createApp(db: DB) {
     }
   });
 
-  app.post('/api/datasets/lavxuj', (req, res) => {
+  app.post('/api/datasets/lavxuj', async (req, res) => {
     const { start, end, name } = req.body ?? {};
     const err = validateLavXuj(start, end);
     if (err) throw new HttpError(400, err);
@@ -123,27 +133,27 @@ export function createApp(db: DB) {
       );
     }
     const label = safeFileName(String(name ?? ''), `Lav-Xuj ${start}-${end}`, '.txt');
-    res.status(201).json(insertDataset(db, label, 'lavxuj', lavXuj(Number(start), Number(end))));
+    res.status(201).json(await insertDataset(db, label, 'lavxuj', lavXuj(Number(start), Number(end))));
   });
 
-  app.get('/api/datasets/:id/download', (req, res) => {
-    const d = dataset(req.params.id);
+  app.get('/api/datasets/:id/download', async (req, res) => {
+    const d = await dataset(req.params.id);
     attachment(res, safeFileName(d.name, 'data', '.txt'), 'text/plain');
-    streamLines(res, datasetLines(db, d.id), '\n');
+    await streamLines(res, datasetBlocks(db, d.id), '\n');
   });
 
-  app.delete('/api/datasets/:id', (req, res) => {
-    db.prepare('DELETE FROM datasets WHERE id = ?').run(id(req.params.id));
+  app.delete('/api/datasets/:id', async (req, res) => {
+    await deleteDataFile(db, id(req.params.id));
     res.status(204).end();
   });
 
   // Lav-Xuj straight to a file, without saving it in the database.
-  app.get('/api/lavxuj/download', (req, res) => {
+  app.get('/api/lavxuj/download', async (req, res) => {
     const { start, end, name } = req.query;
     const err = validateLavXuj(start, end);
     if (err) throw new HttpError(400, err);
     attachment(res, safeFileName(String(name ?? ''), 'comboPairsData_Letters', '.txt'), 'text/plain');
-    streamLines(res, lavXuj(Number(start), Number(end)), '\n');
+    await streamLines(res, asBlocks(lavXuj(Number(start), Number(end))), '\n');
   });
 
   // --------------------------------------------------------------- previous outs
@@ -157,62 +167,68 @@ export function createApp(db: DB) {
     return { lej, date };
   };
 
-  app.get('/api/outs', (_req, res) => {
-    res.json(listOuts(db));
+  app.get('/api/outs', async (_req, res) => {
+    res.json(await listOuts(db));
   });
 
-  app.post('/api/outs', (req, res) => {
-    res.status(201).json(insertOuts(db, [outInput(req.body)])[0]);
+  app.post('/api/outs', async (req, res) => {
+    res.status(201).json((await insertOuts(db, [outInput(req.body)]))[0]);
   });
 
   // Many at once, pasted one per line ("12345678912345678900 01/25/2026").
-  app.post('/api/outs/bulk', (req, res) => {
+  app.post('/api/outs/bulk', async (req, res) => {
     const { outs, errors } = parseOutsText(String(req.body?.text ?? ''));
     if (errors.length) throw new HttpError(400, errors.slice(0, 5).join(' ') + (errors.length > 5 ? ` …and ${errors.length - 5} more.` : ''));
     if (!outs.length) throw new HttpError(400, 'Paste at least one line.');
-    res.status(201).json(insertOuts(db, outs));
+    res.status(201).json(await insertOuts(db, outs));
   });
 
-  app.put('/api/outs/:id', (req, res) => {
+  app.put('/api/outs/:id', async (req, res) => {
     const outId = id(req.params.id);
     const { lej, date } = outInput(req.body);
-    const r = db.prepare('UPDATE outs SET lej = ?, draw_date = ? WHERE id = ?').run(lej, date, outId);
-    if (!r.changes) throw new HttpError(404, 'That previous out no longer exists.');
-    res.json(getOut(db, outId));
+    if (!(await updateOut(db, outId, lej, date))) throw new HttpError(404, 'That previous out no longer exists.');
+    res.json(await getOut(db, outId));
   });
 
-  app.delete('/api/outs/:id', (req, res) => {
-    db.prepare('DELETE FROM outs WHERE id = ?').run(id(req.params.id));
+  app.delete('/api/outs/:id', async (req, res) => {
+    await deleteOut(db, id(req.params.id));
     res.status(204).end();
   });
 
   // ------------------------------------------------------------------------ runs
 
-  app.get('/api/runs', (_req, res) => {
-    res.json(listRuns(db).map(runJson));
+  app.get('/api/runs', async (_req, res) => {
+    res.json((await listRuns(db)).map(runJson));
   });
 
-  app.delete('/api/runs/:id', (req, res) => {
-    db.prepare('DELETE FROM runs WHERE id = ?').run(id(req.params.id));
+  app.delete('/api/runs/:id', async (req, res) => {
+    await deleteRun(db, id(req.params.id));
     res.status(204).end();
   });
 
   // Lej Generator main screen
-  app.post('/api/runs/main', (req, res) => {
+  app.post('/api/runs/main', async (req, res) => {
     const body = req.body ?? {};
     const err = validateMainInput(body);
     if (err) throw new HttpError(400, err);
-    const d = dataset(body.datasetId);
+    const d = await dataset(body.datasetId);
     const params = {
       lej: (body.lej as string[]).map(stripSpaces),
       catches: (body.catches as string[]).map(stripSpaces),
       htf: body.htf,
       prefix: safeFileName(String(body.prefix ?? ''), 'Lej'),
     };
-    const r = generateMatches(datasetLines(db, d.id), params);
+    // Work through the data file block by block, then merge: unique-and-sorted of the
+    // combined blocks is the same as unique-and-sorted of the whole file.
     const levels = matchLevels(params.lej.length);
+    const r: Record<number, string[]> = Object.fromEntries(levels.map((l) => [l, [] as string[]]));
+    for await (const block of datasetBlocks(db, d.id)) {
+      const part = generateMatches(block, params);
+      for (const l of levels) r[l].push(...part[l]);
+    }
+    for (const l of levels) r[l] = uniqueSorted(r[l]);
     const counts = Object.fromEntries(levels.map((l) => [l, r[l].length]));
-    const run = insertRun(
+    const run = await insertRun(
       db,
       { tool: 'main', dataset: d, params, summary: { counts } },
       levels.map((level) => ({ level, lines: r[level] })),
@@ -221,17 +237,19 @@ export function createApp(db: DB) {
   });
 
   // Khiav 1 Lav Xuj
-  app.post('/api/runs/one', (req, res) => {
+  app.post('/api/runs/one', async (req, res) => {
     const { datasetId, lej, htfDigits, htf } = req.body ?? {};
     const e1 = validateLej(lej);
     if (e1) throw new HttpError(400, `Lav Xuj ${e1}.`);
     const e2 = validateHTF(htfDigits);
     if (e2) throw new HttpError(400, `HTF ${e2}.`);
     if (!isHTF(htf)) throw new HttpError(400, 'Choose H, T or F.');
-    const d = dataset(datasetId);
+    const d = await dataset(datasetId);
     const params = { lej: stripSpaces(lej), htfDigits: stripSpaces(htfDigits), htf };
-    const matches = generateOneXuj(datasetLines(db, d.id), params.lej, params.htfDigits, htf);
-    const run = insertRun(db, { tool: 'one', dataset: d, params, summary: { count: matches.length } }, [
+    let all: string[] = [];
+    for await (const block of datasetBlocks(db, d.id)) all = all.concat(generateOneXuj(block, params.lej, params.htfDigits, htf));
+    const matches = uniqueSorted(all);
+    const run = await insertRun(db, { tool: 'one', dataset: d, params, summary: { count: matches.length } }, [
       { level: 1, lines: matches },
     ]);
     res.status(201).json(runJson(run));
@@ -239,56 +257,62 @@ export function createApp(db: DB) {
 
   // Find Catch. Its output is as long as the data file, so it isn't stored:
   // downloading the run recomputes it from the saved inputs.
-  app.post('/api/runs/find', (req, res) => {
+  app.post('/api/runs/find', async (req, res) => {
     const { datasetId, lej, outName } = req.body ?? {};
     const catchValue = String(req.body?.catch ?? '').trim();
     const e1 = validateLej(lej);
     if (e1) throw new HttpError(400, `20 tus lej tawm ${e1}.`);
     if (!/^\d+$/.test(catchValue)) throw new HttpError(400, 'Catch must be a number.');
-    const d = dataset(datasetId);
+    const d = await dataset(datasetId);
     const params = {
       lej: stripSpaces(lej),
       catch: Number(catchValue),
       outName: safeFileName(String(outName ?? ''), 'FindCatch', '.txt'),
     };
     // Check the data once now, so a bad line is reported here rather than as a broken download.
-    for (const _ of findCatch(datasetLines(db, d.id), params.lej, params.catch));
-    const run = insertRun(db, { tool: 'find', dataset: d, params, summary: { lines: d.line_count } });
+    for await (const block of datasetBlocks(db, d.id)) for (const _ of findCatch(block, params.lej, params.catch));
+    const run = await insertRun(db, { tool: 'find', dataset: d, params, summary: { lines: d.line_count } });
     res.status(201).json(runJson(run));
   });
 
   // ------------------------------------------------------------------ downloads
 
-  const findRun = (raw: unknown) => {
-    const r = getRun(db, id(raw));
+  const findRun = async (raw: unknown) => {
+    const r = await getRun(db, id(raw));
     if (!r) throw new HttpError(404, 'That run no longer exists.');
     return runJson(r);
   };
 
-  app.get('/api/runs/:id/download', (req, res) => {
-    const run = findRun(req.params.id);
+  app.get('/api/runs/:id/download', async (req, res) => {
+    const run = await findRun(req.params.id);
     if (run.tool === 'one') {
       attachment(res, oneXujFileName(run.params.htf), 'text/csv');
-      return res.end(toPairsCsv(runResults(db, run.id, 1)));
+      return res.end(toPairsCsv(await runResults(db, run.id, 1)));
     }
     if (run.tool === 'find') {
       if (run.dataset_id === null) throw new HttpError(410, 'The data file for this run was deleted.');
       attachment(res, run.params.outName, 'text/plain');
-      return streamLines(res, findCatch(datasetLines(db, run.dataset_id), run.params.lej, run.params.catch));
+      const fileId = run.dataset_id;
+      return streamLines(
+        res,
+        (async function* () {
+          for await (const block of datasetBlocks(db, fileId)) yield findCatch(block, run.params.lej, run.params.catch);
+        })(),
+      );
     }
     const level = Number(req.query.level);
     const levels = matchLevels(run.params.lej.length);
     if (!levels.includes(level)) throw new HttpError(400, `level must be ${levels.join(', ')}.`);
     attachment(res, `${run.params.prefix}_Match_${level}.csv`, 'text/csv');
-    res.end(toPairsCsv(runResults(db, run.id, level)));
+    res.end(toPairsCsv(await runResults(db, run.id, level)));
   });
 
   app.get('/api/runs/:id/zip', async (req, res) => {
-    const run = findRun(req.params.id);
+    const run = await findRun(req.params.id);
     if (run.tool !== 'main') throw new HttpError(400, 'Only Lej Generator runs have a .zip.');
     const zip = new JSZip();
     for (const level of matchLevels(run.params.lej.length)) {
-      zip.file(`${run.params.prefix}_Match_${level}.csv`, toPairsCsv(runResults(db, run.id, level)));
+      zip.file(`${run.params.prefix}_Match_${level}.csv`, toPairsCsv(await runResults(db, run.id, level)));
     }
     const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     res.setHeader('Content-Type', 'application/zip');
