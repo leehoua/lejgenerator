@@ -77,52 +77,68 @@ export function catchValues(catches: string[], htf: HTF): number[] {
 
 // ---------------------------------------------------------------- Main screen
 
-/** Row numbers of the main screen, top to bottom: "6 Xuj Dhau los" … "2 Xuj Dhau los". */
-export const MAIN_ROWS = [6, 5, 4, 3, 2] as const;
-export const MATCH_LEVELS = [2, 3, 4, 5] as const;
-export type MatchLevel = (typeof MATCH_LEVELS)[number];
+/**
+ * How many rows the main screen can run. The original app always ran 5
+ * (6 Xuj Dhau los … 2 Xuj Dhau los); 2 is the fewest that can produce a match.
+ */
+export const MIN_ROWS = 2;
+export const MAX_ROWS = 10;
+export const DEFAULT_ROWS = 5;
+
+/** Row numbers shown for a row count, top to bottom: rows=5 → [6, 5, 4, 3, 2]. */
+export const rowNumbers = (rows: number) => Array.from({ length: rows }, (_, i) => rows + 1 - i);
+
+/** Match files a row count produces: rows=5 → [2, 3, 4, 5] (Match_2 … Match_5). */
+export const matchLevels = (rows: number) => Array.from({ length: rows - 1 }, (_, i) => i + 2);
 
 export interface MainInput {
-  /** Lej entries for 6, 5, 4, 3, 2 Xuj Dhau los, in that order. */
+  /** Lej entries, top row first: for 5 rows that's 6, 5, 4, 3, 2 Xuj Dhau los. */
   lej: string[];
   /** HTF catch entries next to each row, same order. */
   catches: string[];
   htf: HTF;
 }
 
-export type MainResult = Record<MatchLevel, string[]>;
+/** Matched pairs by Match level (2 … rows). */
+export type MainResult = Record<number, string[]>;
 
 /** Validate the main screen's inputs. Returns an error message, or null. */
 export function validateMainInput(input: Partial<MainInput>): string | null {
-  if (!Array.isArray(input.lej) || input.lej.length !== 5) return 'Five lej entries are required.';
-  if (!Array.isArray(input.catches) || input.catches.length !== 5) return 'Five HTF entries are required.';
-  for (let i = 0; i < 5; i++) {
-    const e = validateLej(input.lej[i]);
-    if (e) return `${MAIN_ROWS[i]} Xuj Dhau los ${e}.`;
+  const rows = Array.isArray(input.lej) ? input.lej.length : 0;
+  if (rows < MIN_ROWS || rows > MAX_ROWS) return `Between ${MIN_ROWS} and ${MAX_ROWS} rows are required.`;
+  if (!Array.isArray(input.catches) || input.catches.length !== rows) return 'Every row needs an HTF entry.';
+  const nums = rowNumbers(rows);
+  for (let i = 0; i < rows; i++) {
+    const e = validateLej(input.lej![i]);
+    if (e) return `${nums[i]} Xuj Dhau los ${e}.`;
     const c = validateHTF(input.catches[i]);
-    if (c) return `HTF for ${MAIN_ROWS[i]} Xuj Dhau los ${c}.`;
+    if (c) return `HTF for ${nums[i]} Xuj Dhau los ${c}.`;
   }
   if (!isHTF(input.htf)) return 'Choose H, T or F.';
   return null;
 }
 
-/** Port of App.generateData. */
+/**
+ * Port of App.generateData, for any number of rows. As in the original, Match_2 needs
+ * rows 2 and 3 to match the catch, and each higher Match level adds the next row up:
+ * Match_L needs rows 2 … L+1.
+ */
 export function generateMatches(lines: Iterable<string>, input: MainInput): MainResult {
-  const [m6, m5, m4, m3, m2] = input.lej.map(buildDigitMap);
-  const [c6, c5, c4, c3, c2] = catchValues(input.catches, input.htf);
-  const r: MainResult = { 2: [], 3: [], 4: [], 5: [] };
+  // Bottom-up: index 0 is "2 Xuj Dhau los", index 1 is "3 Xuj Dhau los", …
+  const maps = input.lej.map(buildDigitMap).reverse();
+  const catches = catchValues(input.catches, input.htf).reverse();
+  const levels = matchLevels(maps.length);
+  const r: MainResult = Object.fromEntries(levels.map((l) => [l, [] as string[]]));
 
   for (const line of lines) {
-    if (lineTotal(line, m2) !== c2 || lineTotal(line, m3) !== c3) continue;
+    if (lineTotal(line, maps[0]) !== catches[0] || lineTotal(line, maps[1]) !== catches[1]) continue;
     r[2].push(line);
-    if (lineTotal(line, m4) !== c4) continue;
-    r[3].push(line);
-    if (lineTotal(line, m5) !== c5) continue;
-    r[4].push(line);
-    if (lineTotal(line, m6) !== c6) continue;
-    r[5].push(line);
+    for (let row = 2; row < maps.length; row++) {
+      if (lineTotal(line, maps[row]) !== catches[row]) break;
+      r[row + 1].push(line);
+    }
   }
-  return { 2: uniqueSorted(r[2]), 3: uniqueSorted(r[3]), 4: uniqueSorted(r[4]), 5: uniqueSorted(r[5]) };
+  return Object.fromEntries(levels.map((l) => [l, uniqueSorted(r[l])]));
 }
 
 // ------------------------------------------------------- Khiav 1 Lav Xuj
@@ -239,4 +255,45 @@ export function safeFileName(name: string, fallback: string, ext = ''): string {
   let n = (name ?? '').replace(/[^\w\-. ]+/g, '_').trim().replace(/^\.+|\.+$/g, '');
   if (!n) n = fallback;
   return ext && !n.toLowerCase().endsWith(ext) ? n + ext : n;
+}
+
+// ------------------------------------------------------------- Previous outs
+
+/** Parse a draw date: MM/DD/YYYY (as in the original sheet), M/D/YYYY or YYYY-MM-DD. Returns YYYY-MM-DD or null. */
+export function parseDate(raw: string): string | null {
+  const s = (raw ?? '').trim();
+  let y: number, m: number, d: number;
+  let match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  if (match) [m, d, y] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  else if ((match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  else return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** YYYY-MM-DD → MM/DD/YYYY, the way dates are written in the original sheet. */
+export function formatOutDate(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return `${m}/${d}/${y}`;
+}
+
+/**
+ * Parse pasted Previous outs, one per line: 20 digits (spaces allowed) and a date,
+ * in either order, separated by spaces, tabs or commas (e.g. copied from Excel).
+ */
+export function parseOutsText(text: string): { outs: { lej: string; date: string }[]; errors: string[] } {
+  const outs: { lej: string; date: string }[] = [];
+  const errors: string[] = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line) return;
+    const dateMatch = /(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})/.exec(line);
+    const date = dateMatch ? parseDate(dateMatch[1]) : null;
+    const digits = (dateMatch ? line.replace(dateMatch[1], ' ') : line).replace(/[\s,;\t]/g, '');
+    if (!date) errors.push(`Line ${i + 1}: no valid date (use MM/DD/YYYY).`);
+    else if (!/^\d{20}$/.test(digits)) errors.push(`Line ${i + 1}: needs exactly 20 digits (found ${digits.replace(/\D/g, '').length}).`);
+    else outs.push({ lej: digits, date });
+  });
+  return { outs, errors };
 }

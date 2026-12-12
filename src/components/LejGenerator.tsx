@@ -1,60 +1,89 @@
-// Main window of LejGenerator.py. The calculation runs on the server and the
-// results are saved in SQLite, so they stay available in History.
-import { useState } from 'react';
-import { MAIN_ROWS, MATCH_LEVELS, catchValues, safeFileName, stripSpaces, validateMainInput, type HTF } from '../../shared/lej';
+// Main window of LejGenerator.py, redesigned: digits go in a board of cells under their
+// letters, rows can be filled from Previous outs, and inputs are checked as you type
+// (no SET step). The calculation runs on the server and is saved to History.
+import { useMemo, useState } from 'react';
+import { DEFAULT_ROWS, MAX_ROWS, MIN_ROWS, matchLevels, rowNumbers, safeFileName, type HTF } from '../../shared/lej';
 import { api, downloadUrl, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
 import { usePrefill, type Prefill } from '../prefill';
-import { Card, DatasetPicker, DigitInput, HtfBar, Status } from './ui';
+import { DigitCells, HTF_LABELS, HtfPicker, LETTER_LABELS, NeedsDataFile, Page, Section, Status } from './ui';
 
-const PLACEHOLDERS = ['Xuj 5 HTF', 'Xuj 4 HTF', 'Xuj 3 HTF', 'Xuj 2 HTF', 'Latest HTF'];
-const empty = () => ['', '', '', '', ''];
+/** Entries keyed by row number (2 = "2 Xuj Dhau los"), so changing the row count keeps what was typed. */
+type ByRow = Record<number, string>;
+type MainRun = Extract<Run, { tool: 'main' }>;
+
+const isLej = (v = '') => /^\d{20}$/.test(v);
+const isHtf = (v = '') => /^\d{3}$/.test(v);
+const digitCount = (v = '') => v.replace(/\D/g, '').length;
 
 export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRun: () => void }) {
-  const { selectedId } = useDatasets();
-  const [lej, setLej] = useState(empty);
-  const [catches, setCatches] = useState(empty);
-  const [isSet, setIsSet] = useState(false);
+  const { selectedId, datasets } = useDatasets();
+  const [rowCount, setRowCount] = useState(DEFAULT_ROWS);
+  const [lej, setLej] = useState<ByRow>({});
+  const [catches, setCatches] = useState<ByRow>({});
   const [htf, setHtf] = useState<HTF>('H');
   const [prefix, setPrefix] = useState('Lej');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [run, setRun] = useState<Extract<Run, { tool: 'main' }> | null>(null);
+  const [run, setRun] = useState<MainRun | null>(null);
+
+  const rows = rowNumbers(rowCount);
+  const lejList = rows.map((r) => lej[r] ?? '');
+  const catchList = rows.map((r) => catches[r] ?? '');
+
+  // What's still missing, in plain words, so GENERATE never fails on input.
+  const missing = useMemo(() => {
+    const out: string[] = [];
+    rows.forEach((r) => {
+      const l = lej[r] ?? '';
+      const c = catches[r] ?? '';
+      if (!isLej(l)) out.push(`${r} Xuj Dhau los needs ${20 - digitCount(l) > 0 ? `${20 - digitCount(l)} more digit${20 - digitCount(l) === 1 ? '' : 's'}` : 'all 20 cells filled'}`);
+      if (!isHtf(c)) out.push(`${r} Xuj Dhau los needs its 3 HTF digits`);
+    });
+    return out;
+  }, [rows, lej, catches]);
+  const readyRows = rows.filter((r) => isLej(lej[r]) && isHtf(catches[r])).length;
+  const ready = missing.length === 0;
+
+  const edited = () => {
+    setRun(null);
+    setError('');
+  };
+
+  const setRow = (setter: typeof setLej, row: number, v: string) => {
+    setter((prev) => ({ ...prev, [row]: v }));
+    edited();
+  };
 
   usePrefill(prefill, 'main', (p) => {
-    setLej(p.lej);
-    setCatches(p.catches);
+    const nums = rowNumbers(p.lej.length);
+    setRowCount(p.lej.length);
+    setLej((prev) => ({ ...prev, ...Object.fromEntries(nums.map((r, i) => [r, p.lej[i]])) }));
+    setCatches((prev) => ({ ...prev, ...Object.fromEntries(nums.map((r, i) => [r, p.catches[i]])) }));
     setHtf(p.htf);
     setPrefix(p.prefix);
-    setIsSet(true);
-    setRun(null);
-    setError('');
+    setNotice('Inputs loaded from History.');
+    edited();
   });
 
-  const update = (setter: typeof setLej, i: number, v: string) => {
-    setter((prev) => prev.map((x, j) => (j === i ? v : x)));
-    // Changing an input after SET means SET has to be pressed again.
-    setIsSet(false);
-    setRun(null);
+  const hasInput = rows.some((r) => (lej[r] ?? '').trim() || (catches[r] ?? '').trim());
+
+  const clearRows = () => {
+    if (!hasInput) return;
+    if (!confirm(`Clear all ${rows.length} rows? Every lej and HTF you typed will be removed.`)) return;
+    setLej({});
+    setCatches({});
+    setNotice('');
+    edited();
   };
 
-  const handleSet = () => {
-    const err = validateMainInput({ lej, catches, htf: 'H' });
-    setError(err ?? '');
-    if (err) return;
-    setLej(lej.map(stripSpaces));
-    setCatches(catches.map(stripSpaces));
-    setHtf('H');
-    setIsSet(true);
-  };
-
-  const handleGenerate = async () => {
-    if (!selectedId) return setError('Choose or upload a data file first.');
-    setError('');
+  const generate = async () => {
+    if (!selectedId) return setError('Choose or upload a data file first (top of the page).');
     setBusy(true);
+    setError('');
     try {
-      const r = await api.runMain(selectedId, { lej, catches, htf, prefix });
-      setRun(r as Extract<Run, { tool: 'main' }>);
+      setRun((await api.runMain(selectedId, { lej: lejList, catches: catchList, htf, prefix })) as MainRun);
       onRun();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -63,71 +92,120 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
     }
   };
 
+  const htfDigits = (k: HTF) => (catchList.every(isHtf) ? catchList.map((c) => c['HTF'.indexOf(k)]).join(' ') : '–');
   const p = safeFileName(prefix, 'Lej');
+  const levels = run ? matchLevels(run.params.lej.length) : [];
+  const maxCount = run ? Math.max(1, ...levels.map((l) => run.summary.counts[l])) : 1;
 
   return (
-    <Card title="Lej Generator" subtitle="Match a data file against the last five draws.">
-      <DatasetPicker />
+    <Page title="Lej Generator" description="Find the combinations whose totals match the HTF of past draws.">
+      <NeedsDataFile />
 
-      <div className="lej-grid" role="group" aria-label="Lej entries">
-        <span className="col-head" />
-        <span className="col-head">Lej (20 digits)</span>
-        <span className="col-head">HTF</span>
-        {MAIN_ROWS.map((n, i) => (
-          <div className="lej-row" key={n}>
-            <span className="row-label">{n} Xuj Dhau los</span>
-            <DigitInput value={lej[i]} onChange={(v) => update(setLej, i, v)} length={20} autoFocus={i === 0} ariaLabel={`${n} Xuj Dhau los lej`} />
-            <DigitInput value={catches[i]} onChange={(v) => update(setCatches, i, v)} placeholder={PLACEHOLDERS[i]} size="sm" ariaLabel={`${n} Xuj Dhau los HTF`} />
+      <Section
+        title="Past draws"
+        hint={`${readyRows} of ${rows.length} rows ready`}
+        actions={
+          <>
+          <button type="button" className="btn btn-ghost" onClick={clearRows} disabled={!hasInput}>
+            Clear rows
+          </button>
+          <div className="stepper" role="group" aria-label="Rows to run">
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Fewer rows" disabled={rowCount <= MIN_ROWS} onClick={() => { setRowCount(rowCount - 1); edited(); }}>
+              −
+            </button>
+            <span className="stepper-value" aria-live="polite">
+              {rowCount} rows
+            </span>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="More rows" disabled={rowCount >= MAX_ROWS} onClick={() => { setRowCount(rowCount + 1); edited(); }}>
+              +
+            </button>
           </div>
-        ))}
-      </div>
+          </>
+        }
+      >
+        <Status kind="info">{notice}</Status>
 
-      <HtfBar
-        isSet={isSet}
-        htf={htf}
-        onHtf={(v) => {
-          setHtf(v);
-          setRun(null);
-        }}
-        onSet={handleSet}
-        optionLabel={(k) => `${k} –  ${catchValues(catches, k).join(', ')}`}
-      />
+        <div className="board">
+          <div className="board-row board-head" aria-hidden>
+            <span />
+            <div className="cells-head cells-20">
+              {LETTER_LABELS.map((l) => (
+                <span key={l}>{l}</span>
+              ))}
+            </div>
+            <div className="cells-head cells-3">
+              {HTF_LABELS.map((l) => (
+                <span key={l}>{l}</span>
+              ))}
+            </div>
+          </div>
+          {rows.map((r, i) => {
+            const ok = isLej(lej[r]) && isHtf(catches[r]);
+            return (
+              <div className={`board-row ${ok ? 'is-ready' : ''}`} key={r}>
+                <div className="row-name">
+                  <span>{r} Xuj Dhau los</span>
+                  <small>{r === 2 ? 'Latest HTF' : `Xuj ${r - 1} HTF`}</small>
+                </div>
+                <DigitCells value={lej[r] ?? ''} onChange={(v) => setRow(setLej, r, v)} length={20} labels={LETTER_LABELS} ariaLabel={`${r} Xuj Dhau los lej`} autoFocus={i === 0} />
+                <DigitCells value={catches[r] ?? ''} onChange={(v) => setRow(setCatches, r, v)} length={3} labels={HTF_LABELS} ariaLabel={`${r} Xuj Dhau los HTF`} />
+              </div>
+            );
+          })}
+        </div>
+      </Section>
 
-      <label className="field">
-        <span className="label">File name prefix</span>
-        <input className="text" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
-        <span className="hint">
-          Files download as {p}_Match_2.csv … {p}_Match_5.csv
-        </span>
-      </label>
+      <Section title="Generate" hint={`Makes ${p}_Match_2.csv${rowCount > 2 ? ` to ${p}_Match_${rowCount}.csv` : ''}`}>
+        <div className="generate-grid">
+          <div className="field">
+            <span className="label">Use the H, T or F digit of each HTF</span>
+            <HtfPicker value={htf} onChange={(v) => { setHtf(v); edited(); }} digits={htfDigits} />
+          </div>
+          <label className="field">
+            <span className="label">File name prefix</span>
+            <input className="text" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+          </label>
+        </div>
 
-      <Status kind="error">{error}</Status>
+        {!ready && (
+          <p className="missing" aria-live="polite">
+            {missing.slice(0, 2).join('. ')}
+            {missing.length > 2 ? `, and ${missing.length - 2} more.` : '.'}
+          </p>
+        )}
+        <Status kind="error">{error}</Status>
 
-      <button type="button" className="btn btn-primary btn-big" disabled={!isSet || !selectedId || busy} onClick={handleGenerate}>
-        {busy ? 'Generating …' : 'GENERATE'}
-      </button>
+        <button type="button" className="btn btn-primary btn-big" disabled={!ready || !selectedId || busy || datasets.length === 0} onClick={generate}>
+          {busy ? 'Generating …' : 'Generate'}
+        </button>
+      </Section>
 
       {run && (
-        <div className="results">
-          <div className="results-head">
-            <h3>Results <span className="hint">· saved to History</span></h3>
+        <Section
+          title="Results"
+          hint={`Saved to History. ${run.params.htf} digits, ${run.params.lej.length} rows, ${run.dataset_name}.`}
+          actions={
             <button type="button" className="btn btn-secondary" onClick={() => downloadUrl(urls.zip(run.id))}>
               Download all (.zip)
             </button>
-          </div>
-          <ul className="result-list">
-            {MATCH_LEVELS.map((n) => (
-              <li key={n}>
-                <span className="result-name">Match {n}</span>
-                <span className="result-count">{plural(run.summary.counts[n], 'pair')}</span>
-                <button type="button" className="btn btn-quiet" onClick={() => downloadUrl(urls.run(run.id, n))}>
-                  {run.params.prefix}_Match_{n}.csv
+          }
+        >
+          <ol className="ladder">
+            {levels.map((l) => (
+              <li key={l}>
+                <span className="ladder-name">Match {l}</span>
+                <span className="ladder-bar" aria-hidden>
+                  <span style={{ width: `${(run.summary.counts[l] / maxCount) * 100}%` }} />
+                </span>
+                <span className="ladder-count">{plural(run.summary.counts[l], 'pair')}</span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadUrl(urls.run(run.id, l))}>
+                  {run.params.prefix}_Match_{l}.csv
                 </button>
               </li>
             ))}
-          </ul>
-        </div>
+          </ol>
+        </Section>
       )}
-    </Card>
+    </Page>
   );
 }

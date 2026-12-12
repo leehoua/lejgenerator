@@ -1,24 +1,173 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { formatOutDate, LETTERS } from '../../shared/lej';
 import { plural } from '../api';
 import { useDatasets } from '../datasets';
+import { useOuts } from '../outs';
 
-export function Card({ title, subtitle, children, actions }: { title: string; subtitle?: string; children: ReactNode; actions?: ReactNode }) {
+export function Page({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
-    <section className="card">
-      <header className="card-head">
-        <div>
-          <h2>{title}</h2>
-          {subtitle && <p>{subtitle}</p>}
-        </div>
-        {actions}
+    <section className="page" aria-labelledby={`page-${title}`}>
+      <header className="page-head">
+        <h1 id={`page-${title}`}>{title}</h1>
+        {description && <p>{description}</p>}
       </header>
       {children}
     </section>
   );
 }
 
-/** Choose a saved data file, or upload a new one into the database. */
-export function DatasetPicker({ label = 'Data file' }: { label?: string }) {
+export function Section({ title, hint, actions, children }: { title?: string; hint?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="section">
+      {(title || actions) && (
+        <div className="section-head">
+          <div>
+            {title && <h2>{title}</h2>}
+            {hint && <p className="hint">{hint}</p>}
+          </div>
+          {actions && <div className="section-actions">{actions}</div>}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export const LETTER_LABELS = LETTERS.split('');
+export const HTF_LABELS = ['H', 'T', 'F'];
+
+/**
+ * A row of one-digit cells (20 for a lej, 3 for H/T/F). Typing moves to the next cell,
+ * pasting fills from the current cell, Backspace steps back, arrow keys move.
+ * When the last cell is filled, focus moves on to the next row of cells on the page.
+ * The value is a string of digits; an emptied cell in the middle becomes a space.
+ */
+export function DigitCells({
+  value,
+  onChange,
+  length,
+  labels,
+  ariaLabel,
+  autoFocus,
+  size = 'md',
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  length: number;
+  labels?: string[];
+  ariaLabel: string;
+  autoFocus?: boolean;
+  size?: 'md' | 'lg';
+}) {
+  const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const chars = Array.from({ length }, (_, i) => (/\d/.test(value[i] ?? '') ? value[i] : ''));
+
+  const emit = (next: string[]) => onChange(next.map((c) => c || ' ').join('').replace(/\s+$/, ''));
+
+  const focusCell = (i: number) => {
+    if (i >= 0 && i < length) return refs.current[i]?.focus();
+    if (i >= length) {
+      const all = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-cell]:not([disabled])'));
+      all[all.indexOf(refs.current[length - 1]!) + 1]?.focus();
+    }
+  };
+
+  const put = (i: number, digits: string) => {
+    const next = [...chars];
+    let j = i;
+    for (const d of digits) {
+      if (j >= length) break;
+      next[j++] = d;
+    }
+    emit(next);
+    focusCell(j);
+  };
+
+  const onInput = (i: number, raw: string) => {
+    if (raw === '') {
+      const next = [...chars];
+      next[i] = '';
+      return emit(next);
+    }
+    let digits = raw.replace(/\D/g, '');
+    // Typing over a filled cell leaves both digits in the box: keep the new one.
+    if (digits.length === 2 && chars[i] && digits.includes(chars[i])) digits = digits.replace(chars[i], '') || chars[i];
+    if (digits) put(i, digits);
+  };
+
+  const onKeyDown = (i: number, e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !chars[i] && i > 0) {
+      e.preventDefault();
+      const next = [...chars];
+      next[i - 1] = '';
+      emit(next);
+      focusCell(i - 1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      focusCell(i - 1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (i < length - 1) focusCell(i + 1);
+    }
+  };
+
+  const onPaste = (i: number, e: ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const digits = e.clipboardData.getData('text').replace(/\D/g, '');
+    if (digits) put(i, digits);
+  };
+
+  return (
+    <div className={`cells cells-${length} ${size}`} role="group" aria-label={ariaLabel}>
+      {chars.map((c, i) => (
+        <input
+          key={i}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          data-cell
+          value={c}
+          placeholder={labels?.[i]}
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label={`${ariaLabel}, ${labels?.[i] ?? i + 1}`}
+          autoFocus={autoFocus && i === 0}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => onInput(i, e.target.value)}
+          onKeyDown={(e) => onKeyDown(i, e)}
+          onPaste={(e) => onPaste(i, e)}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Pick a saved previous out to copy into a 20-digit entry. */
+export function OutPicker({ onPick, label = 'Use a previous out' }: { onPick: (lej: string, date: string) => void; label?: string }) {
+  const { outs } = useOuts();
+  if (outs.length === 0) return null;
+  return (
+    <select
+      className="out-picker"
+      value=""
+      aria-label={label}
+      onChange={(e) => {
+        const o = outs.find((x) => x.id === Number(e.target.value));
+        if (o) onPick(o.lej, o.draw_date);
+      }}
+    >
+      <option value="">{label} …</option>
+      {outs.map((o) => (
+        <option key={o.id} value={o.id}>
+          {formatOutDate(o.draw_date)}   {o.lej}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** The data file the tools read, chosen once for the whole app. */
+export function DataFileBar() {
   const { datasets, selectedId, select, upload, loadError } = useDatasets();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -39,75 +188,48 @@ export function DatasetPicker({ label = 'Data file' }: { label?: string }) {
   };
 
   return (
-    <div className="field">
-      <span className="label">{label}</span>
-      <div className="picker">
-        <select
-          value={selectedId ?? ''}
-          onChange={(e) => select(e.target.value ? Number(e.target.value) : null)}
-          disabled={datasets.length === 0}
-          aria-label={label}
-        >
-          {datasets.length === 0 && <option value="">No data files yet — upload one</option>}
+    <div className="data-bar">
+      <label className="data-bar-pick">
+        <span>Data file</span>
+        <select value={selectedId ?? ''} onChange={(e) => select(e.target.value ? Number(e.target.value) : null)} disabled={datasets.length === 0}>
+          {datasets.length === 0 && <option value="">None yet</option>}
           {datasets.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name} · {plural(d.line_count, 'line')}
+              {d.name} ({plural(d.line_count, 'line')})
             </option>
           ))}
         </select>
-        <button type="button" className="btn btn-secondary" onClick={() => input.current?.click()} disabled={busy}>
-          {busy ? 'Uploading …' : 'Upload .txt'}
-        </button>
-        <input
-          ref={input}
-          type="file"
-          accept=".txt,.csv,text/plain"
-          className="visually-hidden"
-          aria-label="Upload data file"
-          onChange={(e) => onFile(e.target.files?.[0])}
-        />
-      </div>
-      <Status kind="error">{error || loadError}</Status>
+      </label>
+      <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} disabled={busy}>
+        {busy ? 'Uploading …' : 'Upload .txt'}
+      </button>
+      <input ref={input} type="file" accept=".txt,.csv,text/plain" className="visually-hidden" aria-label="Upload data file" onChange={(e) => onFile(e.target.files?.[0])} />
+      {(error || loadError) && (
+        <p className="data-bar-error" role="alert">
+          {error || loadError}
+        </p>
+      )}
     </div>
   );
 }
 
-/** Text input with an optional digit counter (e.g. 14/20). */
-export function DigitInput({
-  value,
-  onChange,
-  length,
-  placeholder,
-  size = 'lg',
-  autoFocus,
-  ariaLabel,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  length?: number;
-  placeholder?: string;
-  size?: 'sm' | 'lg';
-  autoFocus?: boolean;
-  ariaLabel?: string;
-}) {
-  const count = value.replace(/ /g, '').length;
+/** Reminder shown in tools that need a data file when none exists yet. */
+export function NeedsDataFile() {
+  const { datasets } = useDatasets();
+  if (datasets.length) return null;
+  return <Status kind="info">Upload a data file (.txt of letter combinations) with the button at the top, or make one in Generate Lav-Xuj.</Status>;
+}
+
+/** H, T or F as three buttons, each showing the catch digits it would use. */
+export function HtfPicker({ value, onChange, digits }: { value: string; onChange: (v: 'H' | 'T' | 'F') => void; digits: (k: 'H' | 'T' | 'F') => string }) {
   return (
-    <div className={`digit-input ${size}`}>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        inputMode="numeric"
-        autoComplete="off"
-        spellCheck={false}
-        autoFocus={autoFocus}
-        aria-label={ariaLabel}
-      />
-      {length !== undefined && (
-        <span className={`counter ${count === length ? 'ok' : count > length ? 'over' : ''}`}>
-          {count}/{length}
-        </span>
-      )}
+    <div className="htf-picker" role="radiogroup" aria-label="H, T or F">
+      {(['H', 'T', 'F'] as const).map((k) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} className={`htf-option ${value === k ? 'on' : ''}`} onClick={() => onChange(k)}>
+          <span className="htf-letter">{k}</span>
+          <span className="htf-digits">{digits(k)}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -129,11 +251,11 @@ export function OutputBox({ label, value, rows = 10 }: { label: string; value: s
     <div className="field">
       <div className="output-head">
         <span className="label">
-          {label} {value && <span className="hint">· {plural(lines, 'line')}</span>}
+          {label} {value && <span className="hint">({plural(lines, 'line')})</span>}
         </span>
         <button
           type="button"
-          className="btn btn-quiet"
+          className="btn btn-ghost btn-sm"
           disabled={!value}
           onClick={async () => {
             await navigator.clipboard.writeText(value);
@@ -144,44 +266,7 @@ export function OutputBox({ label, value, rows = 10 }: { label: string; value: s
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <textarea className="output" value={value} readOnly rows={rows} aria-label={label} />
-    </div>
-  );
-}
-
-/** H / T / F dropdown that unlocks after SET, plus the SET button. */
-export function HtfBar({
-  isSet,
-  htf,
-  onHtf,
-  onSet,
-  optionLabel,
-}: {
-  isSet: boolean;
-  htf: string;
-  onHtf: (v: 'H' | 'T' | 'F') => void;
-  onSet: () => void;
-  optionLabel: (k: 'H' | 'T' | 'F') => string;
-}) {
-  return (
-    <div className="htf-bar">
-      <label className="field inline">
-        <span className="label">H / T / F</span>
-        <select value={htf} disabled={!isSet} onChange={(e) => onHtf(e.target.value as 'H' | 'T' | 'F')}>
-          {isSet ? (
-            (['H', 'T', 'F'] as const).map((k) => (
-              <option key={k} value={k}>
-                {optionLabel(k)}
-              </option>
-            ))
-          ) : (
-            <option>Press SET first</option>
-          )}
-        </select>
-      </label>
-      <button type="button" className={`btn ${isSet ? 'btn-done' : 'btn-secondary'}`} onClick={onSet}>
-        {isSet ? 'SET ✓' : 'SET'}
-      </button>
+      <textarea className="text output" value={value} readOnly rows={rows} aria-label={label} />
     </div>
   );
 }

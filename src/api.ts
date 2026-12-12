@@ -9,6 +9,13 @@ export interface Dataset {
   created_at: string;
 }
 
+export interface Out {
+  id: number;
+  lej: string;
+  draw_date: string;
+  created_at: string;
+}
+
 export interface MainParams {
   lej: string[];
   catches: string[];
@@ -33,7 +40,7 @@ interface RunBase {
   created_at: string;
 }
 export type Run =
-  | (RunBase & { tool: 'main'; params: MainParams; summary: { counts: Record<2 | 3 | 4 | 5, number> } })
+  | (RunBase & { tool: 'main'; params: MainParams; summary: { counts: Record<number, number> } })
   | (RunBase & { tool: 'one'; params: OneParams; summary: { count: number } })
   | (RunBase & { tool: 'find'; params: FindParams; summary: { lines: number } });
 
@@ -66,6 +73,12 @@ export const api = {
   deleteDataset: (id: number) => request<void>(`/api/datasets/${id}`, { method: 'DELETE' }),
   saveLavXuj: (start: number, end: number, name: string) =>
     request<Dataset>('/api/datasets/lavxuj', json('POST', { start, end, name })),
+
+  outs: () => request<Out[]>('/api/outs'),
+  addOut: (lej: string, date: string) => request<Out>('/api/outs', json('POST', { lej, date })),
+  addOutsText: (text: string) => request<Out[]>('/api/outs/bulk', json('POST', { text })),
+  updateOut: (id: number, lej: string, date: string) => request<Out>(`/api/outs/${id}`, json('PUT', { lej, date })),
+  deleteOut: (id: number) => request<void>(`/api/outs/${id}`, { method: 'DELETE' }),
 
   runs: () => request<Run[]>('/api/runs'),
   deleteRun: (id: number) => request<void>(`/api/runs/${id}`, { method: 'DELETE' }),

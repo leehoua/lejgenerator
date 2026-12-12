@@ -97,6 +97,61 @@ describe('tools match the Python version through the API', () => {
   });
 });
 
+describe('previous outs', () => {
+  it('saves, lists newest first, edits and deletes', async () => {
+    const a = await post('/api/outs', { lej: '1234567891 2345678900', date: '01/25/2026' });
+    expect(a.res.status).toBe(201);
+    expect(a.body).toMatchObject({ lej: '12345678912345678900', draw_date: '2026-01-25' });
+    const b = await post('/api/outs', { lej: '12345678912345678900', date: '2026-02-26' });
+    expect((await api('/api/outs')).body.map((o: { draw_date: string }) => o.draw_date)).toEqual(['2026-02-26', '2026-01-25']);
+    const edited = await api(`/api/outs/${a.body.id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lej: '0'.repeat(20), date: '1/2/2026' }),
+    });
+    expect(edited.body).toMatchObject({ lej: '0'.repeat(20), draw_date: '2026-01-02' });
+    for (const o of [a.body, b.body]) await api(`/api/outs/${o.id}`, { method: 'DELETE' });
+    expect((await api('/api/outs')).body).toEqual([]);
+  });
+
+  it('adds many pasted lines at once, or none if a line is wrong', async () => {
+    const ok = await post('/api/outs/bulk', { text: '12345678912345678900 01/25/2026\n02/26/2026\t12345 67891 23456 78900\n\n' });
+    expect(ok.res.status).toBe(201);
+    expect(ok.body.length).toBe(2);
+    const bad = await post('/api/outs/bulk', { text: '12345678912345678900 01/25/2026\n123 02/30/2026' });
+    expect(bad.res.status).toBe(400);
+    expect(bad.body.error).toMatch(/Line 2/);
+    expect((await api('/api/outs')).body.length).toBe(2);
+    for (const o of ok.body) await api(`/api/outs/${o.id}`, { method: 'DELETE' });
+  });
+
+  it('rejects a bad out or date', async () => {
+    expect((await post('/api/outs', { lej: '123', date: '01/25/2026' })).body.error).toMatch(/too short/);
+    expect((await post('/api/outs', { lej: '1'.repeat(20), date: '13/40/2026' })).body.error).toMatch(/valid date/);
+  });
+});
+
+describe('row count', () => {
+  it('runs 3 rows and only offers Match 2 and 3', async () => {
+    const c = ref.main[0];
+    const { res, body: run } = await post('/api/runs/main', {
+      datasetId, lej: c.lej.slice(2), catches: c.catches.slice(2), htf: c.htf, prefix: 'Three',
+    });
+    expect(res.status).toBe(201);
+    expect(Object.keys(run.summary.counts)).toEqual(['2', '3']);
+    expect((await api(`/api/runs/${run.id}/download?level=3`)).body).toBe(c.csv[1]);
+    expect((await api(`/api/runs/${run.id}/download?level=4`)).res.status).toBe(400);
+    const zip = await JSZip.loadAsync(await (await fetch(`${base}/api/runs/${run.id}/zip`)).arrayBuffer());
+    expect(Object.keys(zip.files).sort()).toEqual(['Three_Match_2.csv', 'Three_Match_3.csv']);
+    await api(`/api/runs/${run.id}`, { method: 'DELETE' });
+  });
+
+  it('rejects 1 row or more than 10', async () => {
+    const one = await post('/api/runs/main', { datasetId, lej: ['1'.repeat(20)], catches: ['123'], htf: 'H' });
+    expect(one.body.error).toMatch(/Between 2 and 10 rows/);
+    const eleven = await post('/api/runs/main', { datasetId, lej: Array(11).fill('1'.repeat(20)), catches: Array(11).fill('123'), htf: 'H' });
+    expect(eleven.res.status).toBe(400);
+  });
+});
+
 describe('validation and history', () => {
   it('rejects bad input with a message', async () => {
     const short = await post('/api/runs/main', { datasetId, lej: ['123', '', '', '', ''], catches: [], htf: 'H' });

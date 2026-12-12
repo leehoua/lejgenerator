@@ -6,14 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  MATCH_LEVELS,
   findCatch,
   generateMatches,
   generateOneXuj,
   isHTF,
   lavXuj,
   lavXujLineCount,
+  matchLevels,
   oneXujFileName,
+  parseDate,
+  parseOutsText,
   safeFileName,
   stripSpaces,
   toPairsCsv,
@@ -25,6 +27,9 @@ import {
 import {
   datasetLines,
   getDataset,
+  getOut,
+  insertOuts,
+  listOuts,
   getRun,
   insertDataset,
   insertRun,
@@ -141,6 +146,46 @@ export function createApp(db: DB) {
     streamLines(res, lavXuj(Number(start), Number(end)), '\n');
   });
 
+  // --------------------------------------------------------------- previous outs
+
+  const outInput = (body: { lej?: unknown; date?: unknown }) => {
+    const lej = stripSpaces(String(body?.lej ?? ''));
+    const e = validateLej(lej);
+    if (e) throw new HttpError(400, `Previous out ${e}.`);
+    const date = parseDate(String(body?.date ?? ''));
+    if (!date) throw new HttpError(400, 'Enter a valid date (MM/DD/YYYY).');
+    return { lej, date };
+  };
+
+  app.get('/api/outs', (_req, res) => {
+    res.json(listOuts(db));
+  });
+
+  app.post('/api/outs', (req, res) => {
+    res.status(201).json(insertOuts(db, [outInput(req.body)])[0]);
+  });
+
+  // Many at once, pasted one per line ("12345678912345678900 01/25/2026").
+  app.post('/api/outs/bulk', (req, res) => {
+    const { outs, errors } = parseOutsText(String(req.body?.text ?? ''));
+    if (errors.length) throw new HttpError(400, errors.slice(0, 5).join(' ') + (errors.length > 5 ? ` …and ${errors.length - 5} more.` : ''));
+    if (!outs.length) throw new HttpError(400, 'Paste at least one line.');
+    res.status(201).json(insertOuts(db, outs));
+  });
+
+  app.put('/api/outs/:id', (req, res) => {
+    const outId = id(req.params.id);
+    const { lej, date } = outInput(req.body);
+    const r = db.prepare('UPDATE outs SET lej = ?, draw_date = ? WHERE id = ?').run(lej, date, outId);
+    if (!r.changes) throw new HttpError(404, 'That previous out no longer exists.');
+    res.json(getOut(db, outId));
+  });
+
+  app.delete('/api/outs/:id', (req, res) => {
+    db.prepare('DELETE FROM outs WHERE id = ?').run(id(req.params.id));
+    res.status(204).end();
+  });
+
   // ------------------------------------------------------------------------ runs
 
   app.get('/api/runs', (_req, res) => {
@@ -165,11 +210,12 @@ export function createApp(db: DB) {
       prefix: safeFileName(String(body.prefix ?? ''), 'Lej'),
     };
     const r = generateMatches(datasetLines(db, d.id), params);
-    const counts = Object.fromEntries(MATCH_LEVELS.map((l) => [l, r[l].length]));
+    const levels = matchLevels(params.lej.length);
+    const counts = Object.fromEntries(levels.map((l) => [l, r[l].length]));
     const run = insertRun(
       db,
       { tool: 'main', dataset: d, params, summary: { counts } },
-      MATCH_LEVELS.map((level) => ({ level, lines: r[level] })),
+      levels.map((level) => ({ level, lines: r[level] })),
     );
     res.status(201).json(runJson(run));
   });
@@ -231,7 +277,8 @@ export function createApp(db: DB) {
       return streamLines(res, findCatch(datasetLines(db, run.dataset_id), run.params.lej, run.params.catch));
     }
     const level = Number(req.query.level);
-    if (!(MATCH_LEVELS as readonly number[]).includes(level)) throw new HttpError(400, 'level must be 2, 3, 4 or 5.');
+    const levels = matchLevels(run.params.lej.length);
+    if (!levels.includes(level)) throw new HttpError(400, `level must be ${levels.join(', ')}.`);
     attachment(res, `${run.params.prefix}_Match_${level}.csv`, 'text/csv');
     res.end(toPairsCsv(runResults(db, run.id, level)));
   });
@@ -240,7 +287,7 @@ export function createApp(db: DB) {
     const run = findRun(req.params.id);
     if (run.tool !== 'main') throw new HttpError(400, 'Only Lej Generator runs have a .zip.');
     const zip = new JSZip();
-    for (const level of MATCH_LEVELS) {
+    for (const level of matchLevels(run.params.lej.length)) {
       zip.file(`${run.params.prefix}_Match_${level}.csv`, toPairsCsv(runResults(db, run.id, level)));
     }
     const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });

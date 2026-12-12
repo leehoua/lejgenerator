@@ -8,6 +8,7 @@ import {
   generateOneXuj,
   lavXuj,
   lavXujLineCount,
+  matchLevels,
   readLines,
   toPairsCsv,
   txisLej,
@@ -37,5 +38,25 @@ describe('logic matches the Python version', () => {
   });
   it.each(ref.dd.map((c, i) => [i, c] as const))('Delete Duplicates %i', (_, c) => {
     expect(deleteDuplicates(c.keep, c.remove)).toBe(c.out);
+  });
+});
+
+// The original always ran 5 rows. With other row counts the same rule applies:
+// Match_L needs rows 2 … L+1, so rows added on top never change the lower levels.
+describe('choosing how many rows to run', () => {
+  const c = ref.main[1];
+  const htf = c.htf as HTF;
+  it.each([2, 3, 4])('%i rows give the same Match files as the bottom rows of a 5-row run', (rows) => {
+    const r = generateMatches(lines, { lej: c.lej.slice(5 - rows), catches: c.catches.slice(5 - rows), htf });
+    expect(Object.keys(r).map(Number)).toEqual(matchLevels(rows));
+    expect(matchLevels(rows).map((l) => toPairsCsv(r[l]))).toEqual(c.csv.slice(0, rows - 1));
+  });
+  it('more rows keep Match 2–5 and add Match 6 and up, each a subset of the one below', () => {
+    const extraLej = ['0123456789'.repeat(2), '9876543210'.repeat(2), '5'.repeat(20), '1'.repeat(20), '2'.repeat(20)];
+    const extraHtf = ['000', '111', '222', '333', '444'];
+    const r = generateMatches(lines, { lej: [...extraLej, ...c.lej], catches: [...extraHtf, ...c.catches], htf });
+    expect(Object.keys(r).map(Number)).toEqual(matchLevels(10));
+    expect([2, 3, 4, 5].map((l) => toPairsCsv(r[l]))).toEqual(c.csv);
+    for (let l = 3; l <= 10; l++) expect(r[l].every((x) => r[l - 1].includes(x))).toBe(true);
   });
 });

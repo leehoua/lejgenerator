@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS run_results (
   line    TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS run_results_by_run ON run_results(run_id, level, id);
+
+-- Previous outs: each draw's 20 digits and its date.
+CREATE TABLE IF NOT EXISTS outs (
+  id          INTEGER PRIMARY KEY,
+  lej         TEXT    NOT NULL CHECK (length(lej) = 20 AND lej NOT GLOB '*[^0-9]*'),
+  draw_date   TEXT    NOT NULL CHECK (draw_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS outs_by_date ON outs(draw_date DESC, id DESC);
 `;
 
 export function openDb(file = process.env.LEJ_DB ?? path.resolve('data', 'lej.db')): DB {
@@ -130,4 +139,21 @@ export function runResults(db: DB, runId: number, level: number): Iterable<strin
     .prepare('SELECT line FROM run_results WHERE run_id = ? AND level = ? ORDER BY id')
     .pluck()
     .iterate(runId, level) as Iterable<string>;
+}
+
+export interface OutRow {
+  id: number;
+  lej: string;
+  draw_date: string;
+  created_at: string;
+}
+
+/** Newest draw first. */
+export const listOuts = (db: DB) => db.prepare('SELECT * FROM outs ORDER BY draw_date DESC, id DESC').all() as OutRow[];
+export const getOut = (db: DB, id: number) => db.prepare('SELECT * FROM outs WHERE id = ?').get(id) as OutRow | undefined;
+
+export function insertOuts(db: DB, outs: { lej: string; date: string }[]): OutRow[] {
+  const stmt = db.prepare('INSERT INTO outs (lej, draw_date) VALUES (?, ?)');
+  const ids = db.transaction(() => outs.map((o) => Number(stmt.run(o.lej, o.date).lastInsertRowid)))();
+  return ids.map((id) => getOut(db, id)!);
 }
