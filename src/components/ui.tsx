@@ -142,13 +142,24 @@ export function DigitCells({
   );
 }
 
-/** Pick a saved previous out to copy into a 20-digit entry. */
-export function OutPicker({ onPick, label = 'Use a previous out' }: { onPick: (lej: string, date: string) => void; label?: string }) {
+/** Pick a saved previous out to copy into a 20-digit entry. Hidden until an out is saved. */
+export function OutPicker({
+  onPick,
+  label = 'Use a previous out',
+  placeholder,
+  className = '',
+}: {
+  onPick: (lej: string, date: string) => void;
+  label?: string;
+  /** Text shown in the closed list; defaults to the label. */
+  placeholder?: string;
+  className?: string;
+}) {
   const { outs } = useOuts();
   if (outs.length === 0) return null;
   return (
     <select
-      className="out-picker"
+      className={`out-picker ${className}`}
       value=""
       aria-label={label}
       onChange={(e) => {
@@ -156,7 +167,7 @@ export function OutPicker({ onPick, label = 'Use a previous out' }: { onPick: (l
         if (o) onPick(o.lej, o.draw_date);
       }}
     >
-      <option value="">{label} …</option>
+      <option value="">{placeholder ?? `${label} …`}</option>
       {outs.map((o) => (
         <option key={o.id} value={o.id}>
           {formatOutDate(o.draw_date)}   {o.lej}

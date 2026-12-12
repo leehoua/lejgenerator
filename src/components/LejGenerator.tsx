@@ -2,11 +2,12 @@
 // letters, rows can be filled from Previous outs, and inputs are checked as you type
 // (no SET step). The calculation runs on the server and is saved to History.
 import { useMemo, useState } from 'react';
-import { DEFAULT_ROWS, MAX_ROWS, MIN_ROWS, matchLevels, rowNumbers, safeFileName, type HTF } from '../../shared/lej';
+import { DEFAULT_ROWS, MAX_ROWS, MIN_ROWS, formatOutDate, matchLevels, rowNumbers, safeFileName, type HTF } from '../../shared/lej';
 import { api, downloadUrl, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
+import { useOuts } from '../outs';
 import { usePrefill, type Prefill } from '../prefill';
-import { DigitCells, HTF_LABELS, HtfPicker, LETTER_LABELS, NeedsDataFile, Page, Section, Status } from './ui';
+import { DigitCells, HTF_LABELS, HtfPicker, LETTER_LABELS, NeedsDataFile, OutPicker, Page, Section, Status } from './ui';
 
 /** Entries keyed by row number (2 = "2 Xuj Dhau los"), so changing the row count keeps what was typed. */
 type ByRow = Record<number, string>;
@@ -21,6 +22,9 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
   const [rowCount, setRowCount] = useState(DEFAULT_ROWS);
   const [lej, setLej] = useState<ByRow>({});
   const [catches, setCatches] = useState<ByRow>({});
+  /** Date of the previous out a row's lej was filled from, if any. */
+  const [source, setSource] = useState<ByRow>({});
+  const { outs } = useOuts();
   const [htf, setHtf] = useState<HTF>('H');
   const [prefix, setPrefix] = useState('Lej');
   const [error, setError] = useState('');
@@ -53,6 +57,14 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
 
   const setRow = (setter: typeof setLej, row: number, v: string) => {
     setter((prev) => ({ ...prev, [row]: v }));
+    if (setter === setLej) setSource((prev) => ({ ...prev, [row]: '' }));
+    edited();
+  };
+
+  /** Copy a saved previous out into one row's 20 cells. */
+  const fillRow = (row: number, out: string, date: string) => {
+    setLej((prev) => ({ ...prev, [row]: out }));
+    setSource((prev) => ({ ...prev, [row]: date }));
     edited();
   };
 
@@ -61,6 +73,7 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
     setRowCount(p.lej.length);
     setLej((prev) => ({ ...prev, ...Object.fromEntries(nums.map((r, i) => [r, p.lej[i]])) }));
     setCatches((prev) => ({ ...prev, ...Object.fromEntries(nums.map((r, i) => [r, p.catches[i]])) }));
+    setSource({});
     setHtf(p.htf);
     setPrefix(p.prefix);
     setNotice('Inputs loaded from History.');
@@ -74,6 +87,7 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
     if (!confirm(`Clear all ${rows.length} rows? Every lej and HTF you typed will be removed.`)) return;
     setLej({});
     setCatches({});
+    setSource({});
     setNotice('');
     edited();
   };
@@ -124,6 +138,7 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
         }
       >
         <Status kind="info">{notice}</Status>
+        {outs.length === 0 && <p className="hint">Save draws in Previous outs to fill a row from them with one pick.</p>}
 
         <div className="board">
           <div className="board-row board-head" aria-hidden>
@@ -146,6 +161,12 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
                 <div className="row-name">
                   <span>{r} Xuj Dhau los</span>
                   <small>{r === 2 ? 'Latest HTF' : `Xuj ${r - 1} HTF`}</small>
+                  <OutPicker
+                    className="row-out-picker"
+                    label={`Fill ${r} Xuj Dhau los from a previous out`}
+                    placeholder={source[r] ? `From ${formatOutDate(source[r])}` : 'Fill from previous out'}
+                    onPick={(out, date) => fillRow(r, out, date)}
+                  />
                 </div>
                 <DigitCells value={lej[r] ?? ''} onChange={(v) => setRow(setLej, r, v)} length={20} labels={LETTER_LABELS} ariaLabel={`${r} Xuj Dhau los lej`} autoFocus={i === 0} />
                 <DigitCells value={catches[r] ?? ''} onChange={(v) => setRow(setCatches, r, v)} length={3} labels={HTF_LABELS} ariaLabel={`${r} Xuj Dhau los HTF`} />

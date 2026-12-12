@@ -164,7 +164,7 @@ textarea.text { resize: vertical; font-variant-numeric: tabular-nums; line-heigh
 .toolbar-end { margin-left: auto; }
 
 .board { display: flex; flex-direction: column; gap: 10px; }
-.board-row { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 7.5rem; gap: 16px; align-items: center; }
+.board-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 7.5rem; gap: 16px; align-items: center; }
 .board-head { padding-bottom: 0; }
 .cells-head { display: grid; gap: 4px; text-align: center; font-size: 13px; font-weight: 700; color: var(--muted); }
 .cells-head.cells-20 > :nth-child(5n):not(:last-child) { margin-right: 6px; }
@@ -172,6 +172,8 @@ textarea.text { resize: vertical; font-variant-numeric: tabular-nums; line-heigh
 .row-name span { font-weight: 700; white-space: nowrap; }
 .row-name small { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .board-row.is-ready .row-name span::after { content: ' ✓'; color: var(--jade); }
+.row-out-picker { margin-top: 6px; width: 100%; font-size: 13px; padding: 4px 26px 4px 8px; border-radius: var(--radius-sm); background-color: var(--cell); }
+.row-out-picker:hover { border-color: var(--jade); }
 
 .stepper { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius); padding: 3px; }
 .stepper-value { min-width: 4.5rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -288,7 +290,8 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
   .board-head { display: none; }
   .board-row { grid-template-columns: minmax(0, 1fr) 6.5rem; gap: 6px 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .board-row:nth-child(2) { border-top: 0; padding-top: 0; }
-  .row-name { grid-column: 1 / -1; flex-direction: row; gap: 8px; align-items: baseline; }
+  .row-name { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+  .row-out-picker { width: auto; margin-top: 0; margin-left: auto; max-width: 55%; }
   .cells-20 { grid-template-columns: repeat(10, minmax(0, 1fr)); row-gap: 6px; }
   .cells-20 > :nth-child(5n):not(:last-child) { margin-right: 0; }
   .cells-20 > :nth-child(5n):not(:nth-child(10n)) { margin-right: 6px; }
