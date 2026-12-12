@@ -1,0 +1,100 @@
+// Calls to the Express/SQLite server.
+import type { HTF } from '../shared/lej';
+
+export interface Dataset {
+  id: number;
+  name: string;
+  source: 'upload' | 'lavxuj';
+  line_count: number;
+  created_at: string;
+}
+
+export interface MainParams {
+  lej: string[];
+  catches: string[];
+  htf: HTF;
+  prefix: string;
+}
+export interface OneParams {
+  lej: string;
+  htfDigits: string;
+  htf: HTF;
+}
+export interface FindParams {
+  lej: string;
+  catch: number;
+  outName: string;
+}
+
+interface RunBase {
+  id: number;
+  dataset_id: number | null;
+  dataset_name: string;
+  created_at: string;
+}
+export type Run =
+  | (RunBase & { tool: 'main'; params: MainParams; summary: { counts: Record<2 | 3 | 4 | 5, number> } })
+  | (RunBase & { tool: 'one'; params: OneParams; summary: { count: number } })
+  | (RunBase & { tool: 'find'; params: FindParams; summary: { lines: number } });
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    throw new Error('Can’t reach the server. Is it running? (npm run dev)');
+  }
+  if (res.status === 204) return undefined as T;
+  const body = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (!res.ok) throw new Error(body?.error ?? `Request failed (${res.status}).`);
+  return body as T;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export const api = {
+  datasets: () => request<Dataset[]>('/api/datasets'),
+  uploadDataset: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request<Dataset>('/api/datasets', { method: 'POST', body: fd });
+  },
+  deleteDataset: (id: number) => request<void>(`/api/datasets/${id}`, { method: 'DELETE' }),
+  saveLavXuj: (start: number, end: number, name: string) =>
+    request<Dataset>('/api/datasets/lavxuj', json('POST', { start, end, name })),
+
+  runs: () => request<Run[]>('/api/runs'),
+  deleteRun: (id: number) => request<void>(`/api/runs/${id}`, { method: 'DELETE' }),
+  runMain: (datasetId: number, p: MainParams) => request<Run>('/api/runs/main', json('POST', { datasetId, ...p })),
+  runOne: (datasetId: number, p: OneParams) => request<Run>('/api/runs/one', json('POST', { datasetId, ...p })),
+  runFind: (datasetId: number, p: { lej: string; catch: string; outName: string }) =>
+    request<Run>('/api/runs/find', json('POST', { datasetId, ...p })),
+};
+
+export const urls = {
+  dataset: (id: number) => `/api/datasets/${id}/download`,
+  run: (id: number, level?: number) => `/api/runs/${id}/download${level ? `?level=${level}` : ''}`,
+  zip: (id: number) => `/api/runs/${id}/zip`,
+  lavXuj: (start: number, end: number, name: string) =>
+    `/api/lavxuj/download?${new URLSearchParams({ start: String(start), end: String(end), name })}`,
+};
+
+/** Start a download from a server URL (the server sets the file name). */
+export function downloadUrl(url: string) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/** SQLite stores UTC "YYYY-MM-DD HH:MM:SS"; show it in local time. */
+export const formatDate = (s: string) =>
+  new Date(s.replace(' ', 'T') + 'Z').toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export const plural = (n: number, word: string) => `${n.toLocaleString()} ${n === 1 ? word : word + 's'}`;
