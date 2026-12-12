@@ -30,6 +30,7 @@ import {
   deleteDataFile,
   deleteOut,
   deleteRun,
+  findDatasetByName,
   getDataset,
   getOut,
   getRun,
@@ -126,6 +127,13 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     next();
   });
 
+  /** Data file names must be unique (ignoring upper/lower case). */
+  const assertNewName = async (name: string) => {
+    if (await findDatasetByName(db, name)) {
+      throw new HttpError(409, `A data file named "${name}" already exists. Rename the file, or delete the old one in Data files first.`);
+    }
+  };
+
   const dataset = async (raw: unknown) => {
     const d = await getDataset(db, id(raw));
     if (!d) throw new HttpError(404, 'That data file no longer exists. Choose another one.');
@@ -142,7 +150,8 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     const file = req.file;
     if (!file) throw new HttpError(400, 'Choose a .txt file to upload.');
     try {
-      const name = String(req.body?.name || file.originalname || 'data.txt');
+      const name = String(req.body?.name || file.originalname || 'data.txt').trim();
+      await assertNewName(name);
       const ds = await insertDataset(db, name, 'upload', readFileLines(file.path));
       if (ds.line_count === 0) {
         await deleteDataFile(db, ds.id);
@@ -166,6 +175,7 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
       );
     }
     const label = safeFileName(String(name ?? ''), `Lav-Xuj ${start}-${end}`, '.txt');
+    await assertNewName(label);
     res.status(201).json(await insertDataset(db, label, 'lavxuj', lavXuj(Number(start), Number(end))));
   });
 

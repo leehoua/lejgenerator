@@ -5,9 +5,9 @@ import { useMemo, useState } from 'react';
 import { DEFAULT_ROWS, MAX_ROWS, MIN_ROWS, formatOutDate, matchLevels, rowNumbers, safeFileName, type HTF } from '../../shared/lej';
 import { api, downloadUrl, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
-import { useOuts } from '../outs';
 import { usePrefill, type Prefill } from '../prefill';
-import { DigitCells, HTF_LABELS, HtfPicker, LETTER_LABELS, NeedsDataFile, OutPicker, Page, Section, Status } from './ui';
+import { DigitCells, HTF_LABELS, HtfPicker, LETTER_LABELS, NeedsDataFile, Page, Section, Status } from './ui';
+import { OutsDialog } from './OutsDialog';
 
 /** Entries keyed by row number (2 = "2 Xuj Dhau los"), so changing the row count keeps what was typed. */
 type ByRow = Record<number, string>;
@@ -24,7 +24,8 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
   const [catches, setCatches] = useState<ByRow>({});
   /** Date of the previous out a row's lej was filled from, if any. */
   const [source, setSource] = useState<ByRow>({});
-  const { outs } = useOuts();
+  /** The row whose "Choose previous out" window is open. */
+  const [pickerRow, setPickerRow] = useState<number | null>(null);
   const [htf, setHtf] = useState<HTF>('H');
   const [prefix, setPrefix] = useState('Lej');
   const [error, setError] = useState('');
@@ -138,7 +139,6 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
         }
       >
         <Status kind="info">{notice}</Status>
-        {outs.length === 0 && <p className="hint">Save draws in Previous outs to fill a row from them with one pick.</p>}
 
         <div className="board">
           <div className="board-row board-head" aria-hidden>
@@ -161,12 +161,10 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
                 <div className="row-name">
                   <span>{r} Xuj Dhau los</span>
                   <small>{r === 2 ? 'Latest HTF' : `Xuj ${r - 1} HTF`}</small>
-                  <OutPicker
-                    className="row-out-picker"
-                    label={`Fill ${r} Xuj Dhau los from a previous out`}
-                    placeholder={source[r] ? `From ${formatOutDate(source[r])}` : 'Fill from previous out'}
-                    onPick={(out, date) => fillRow(r, out, date)}
-                  />
+                  {source[r] && <small className="row-source">From {formatOutDate(source[r])}</small>}
+                  <button type="button" className="btn btn-secondary btn-sm row-choose" onClick={() => setPickerRow(r)} aria-label={`Choose a previous out for ${r} Xuj Dhau los`}>
+                    {source[r] ? 'Change' : 'Choose previous out'}
+                  </button>
                 </div>
                 <DigitCells value={lej[r] ?? ''} onChange={(v) => setRow(setLej, r, v)} length={20} labels={LETTER_LABELS} ariaLabel={`${r} Xuj Dhau los lej`} autoFocus={i === 0} />
                 <DigitCells value={catches[r] ?? ''} onChange={(v) => setRow(setCatches, r, v)} length={3} labels={HTF_LABELS} ariaLabel={`${r} Xuj Dhau los HTF`} />
@@ -174,6 +172,16 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
             );
           })}
         </div>
+        <OutsDialog
+          open={pickerRow !== null}
+          title={`Choose a previous out for ${pickerRow} Xuj Dhau los`}
+          onClose={() => setPickerRow(null)}
+          onPick={(o) => pickerRow !== null && fillRow(pickerRow, o.lej, o.draw_date)}
+          usedIn={(o) => {
+            const r = rows.find((row) => row !== pickerRow && source[row] === o.draw_date && lej[row] === o.lej);
+            return r ? `In row ${r}` : null;
+          }}
+        />
       </Section>
 
       <Section title="Generate" hint={`Makes ${p}_Match_2.csv${rowCount > 2 ? ` to ${p}_Match_${rowCount}.csv` : ''}`}>

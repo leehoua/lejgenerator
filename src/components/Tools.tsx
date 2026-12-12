@@ -1,6 +1,6 @@
 // The tool windows from the original app's bottom button row, redesigned.
 import { useState } from 'react';
-import { deleteDuplicates, formatOutDate, lavXujLineCount, txisLej, validateLavXuj } from '../../shared/lej';
+import { deleteDuplicates, formatOutDate, lavXujLineCount, safeFileName, txisLej, validateLavXuj } from '../../shared/lej';
 import { api, downloadUrl, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
 import { usePrefill, type Prefill } from '../prefill';
@@ -122,7 +122,7 @@ export function FindCatch({ prefill, onRun }: { prefill: Prefill | null; onRun: 
 const MAX_SAVE = 10_000_000;
 
 export function GenerateLavXuj() {
-  const { refresh, select } = useDatasets();
+  const { refresh, select, datasets } = useDatasets();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [outName, setOutName] = useState('comboPairsData_Letters');
@@ -136,6 +136,9 @@ export function GenerateLavXuj() {
   const total = valid ? lavXujLineCount(s, e) : 0;
   const approxMB = valid ? (total * (e + 1)) / 1e6 : 0;
   const tooBig = total > MAX_SAVE;
+  // The server saves the name with .txt; warn before generating if it's taken.
+  const savedName = safeFileName(outName, `Lav-Xuj ${start}-${end}`, '.txt');
+  const nameTaken = datasets.some((d) => d.name.toLowerCase() === savedName.toLowerCase());
 
   const save = async () => {
     setBusy(true);
@@ -167,7 +170,7 @@ export function GenerateLavXuj() {
           </label>
           <label className="field grow">
             <span className="label">Name</span>
-            <input className="text" value={outName} onChange={(ev) => setOutName(ev.target.value)} />
+            <input className="text" value={outName} onChange={(ev) => { setOutName(ev.target.value); setDone(''); }} />
           </label>
         </div>
         <p className={`estimate ${tooBig ? 'warn' : ''}`} aria-live="polite">
@@ -177,10 +180,11 @@ export function GenerateLavXuj() {
               ? 'Type whole numbers, with the start no bigger than the end.'
               : 'Type a start and end length to see how big the file will be.'}
         </p>
+        {nameTaken && !done && <p className="hint warn">A data file named “{savedName}” already exists. Choose another name to save it.</p>}
         <Status kind="error">{error}</Status>
         <Status kind="success">{done}</Status>
         <div className="button-row">
-          <button type="button" className="btn btn-primary btn-big grow" onClick={save} disabled={!valid || busy || tooBig}>
+          <button type="button" className="btn btn-primary btn-big grow" onClick={save} disabled={!valid || busy || tooBig || nameTaken}>
             {busy ? 'Generating …' : 'Save as data file'}
           </button>
           <button type="button" className="btn btn-secondary btn-big" onClick={() => downloadUrl(urls.lavXuj(s, e, outName))} disabled={!valid || busy}>

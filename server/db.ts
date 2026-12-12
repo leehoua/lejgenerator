@@ -141,6 +141,12 @@ export async function insertDataset(db: DB, name: string, source: DatasetRow['so
   return (await getDataset(db, id))!;
 }
 
+/** A ready data file with this name, ignoring upper/lower case, if there is one. */
+export async function findDatasetByName(db: DB, name: string) {
+  const r = await db.execute({ sql: "SELECT * FROM data_files WHERE status = 'ready' AND lower(name) = lower(?) LIMIT 1", args: [name.trim()] });
+  return r.rows[0] ? toDataset(r.rows[0]) : undefined;
+}
+
 export async function getDataset(db: DB, id: number) {
   const r = await db.execute({ sql: "SELECT * FROM data_files WHERE id = ? AND status = 'ready'", args: [id] });
   return r.rows[0] ? toDataset(r.rows[0]) : undefined;

@@ -51,6 +51,15 @@ describe('data files', () => {
     expect(dl.body).toBe(ref.data);
   });
 
+  it('refuses a second data file with the same name', async () => {
+    const dup = await uploadText('COMBO.txt', 'BCD\n');
+    expect(dup.res.status).toBe(409);
+    expect(dup.body.error).toMatch(/already exists/);
+    const lav = await post('/api/datasets/lavxuj', { start: 1, end: 1, name: 'combo' });
+    expect(lav.res.status).toBe(409);
+    expect((await api('/api/datasets')).body.filter((d: { name: string }) => d.name.toLowerCase() === 'combo.txt').length).toBe(1);
+  });
+
   it('rejects an empty file', async () => {
     const { res } = await uploadText('empty.txt', '\n\n');
     expect(res.status).toBe(400);
@@ -92,7 +101,7 @@ describe('tools match the Python version through the API', () => {
   });
 
   it.each(ref.pairs.map((c) => [c.start, c.end, c] as const))('Generate Lav-Xuj %i..%i', async (start, end, c) => {
-    const { body: ds } = await post('/api/datasets/lavxuj', { start, end, name: 'pairs' });
+    const { body: ds } = await post('/api/datasets/lavxuj', { start, end, name: `pairs-${start}-${end}` });
     expect(ds.line_count).toBe(c.out.split('\n').length - 1);
     expect((await api(`/api/datasets/${ds.id}/download`)).body).toBe(c.out);
     expect((await api(`/api/lavxuj/download?start=${start}&end=${end}`)).body).toBe(c.out);
