@@ -5,10 +5,11 @@ import { LejGenerator } from './components/LejGenerator';
 import { DeleteDuplicates, FindCatch, GenerateLavXuj, TxisLej } from './components/Tools';
 import { DataFiles, History } from './components/Records';
 import { PreviousOuts } from './components/PreviousOuts';
+import { Settings } from './components/Settings';
 import { DataFileBar } from './components/ui';
 import type { Prefill } from './prefill';
 
-type PageId = 'main' | 'find' | 'outs' | 'data' | 'history' | 'lavxuj' | 'txis' | 'dedupe';
+type PageId = 'settings' | 'main' | 'find' | 'outs' | 'data' | 'history' | 'lavxuj' | 'txis' | 'dedupe';
 
 const NAV: { group: string; items: { id: PageId; label: string }[] }[] = [
   {
@@ -33,6 +34,10 @@ const NAV: { group: string; items: { id: PageId; label: string }[] }[] = [
       { id: 'txis', label: 'Txis Lej' },
       { id: 'dedupe', label: 'Delete Duplicates' },
     ],
+  },
+  {
+    group: 'App',
+    items: [{ id: 'settings', label: 'Settings' }],
   },
 ];
 
@@ -66,6 +71,7 @@ function Shell() {
     lavxuj: <GenerateLavXuj />,
     txis: <TxisLej />,
     dedupe: <DeleteDuplicates />,
+    settings: <Settings />,
   };
 
   return (

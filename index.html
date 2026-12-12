@@ -5,6 +5,14 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lej Generator</title>
+    <script>
+      // Apply the theme saved on the Settings page before the page draws (no flash of the wrong colors).
+      try {
+        var t = JSON.parse(localStorage.getItem('lej-theme') || '{}');
+        if (t.mode === 'light' || t.mode === 'dark') document.documentElement.dataset.theme = t.mode;
+        if (t.accent && t.accent !== 'jade') document.documentElement.dataset.accent = t.accent;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

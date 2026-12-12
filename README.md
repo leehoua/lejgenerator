@@ -96,6 +96,7 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 | `src/components/Tools.tsx` | Find Catch, Generate Lav-Xuj, Txis Lej, Delete Duplicates. |
 | `src/components/Records.tsx` | Data files and History pages. |
 | `src/components/PreviousOuts.tsx` | Previous outs page. |
+| `src/components/Settings.tsx`, `src/theme.ts` | Settings page and the saved theme. |
 | `src/components/ui.tsx` | Shared pieces, including the digit cells used for every 20-digit entry. |
 | `tests/` | Logic tests and API tests (on a temporary in-memory database), compared with output from the original Python code. |
 
@@ -106,6 +107,7 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 - **Clear rows** asks before clearing anything.
 - There's no SET button any more. The page shows what's missing, and Generate turns on once every row is filled. H, T and F are three buttons that show the digits each one would use.
 - Txis Lej and Delete Duplicates update as you type.
+- **Settings** chooses the appearance (System, Light or Dark) and an accent color (Jade, Ocean, Plum or Amber). The choice is saved in that browser, so each device can have its own.
 
 ## Other changes from the Python version
 

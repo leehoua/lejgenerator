@@ -34,8 +34,11 @@
   background: var(--canvas);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+/*
+  Theme (Settings page): data-theme="light" | "dark" on <html> forces a mode; without it
+  the device setting decides. data-accent swaps the action color (named --jade, the default).
+*/
+:root[data-theme="dark"] {
     --canvas: #0f1724;
     --surface: #172133;
     --ink: #e7ecf3;
@@ -52,7 +55,39 @@
     --cell: #1c2840;
     --cell-filled: #22314d;
     color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+      --canvas: #0f1724;
+      --surface: #172133;
+      --ink: #e7ecf3;
+      --muted: #9aa7bd;
+      --line: #2a3850;
+      --line-strong: #3d4f6d;
+      --jade: #4fbf95;
+      --jade-ink: #0b1a14;
+      --jade-soft: #173a2f;
+      --gold: #e8b85a;
+      --gold-soft: #3a2f17;
+      --danger: #f08391;
+      --danger-soft: #3b1f25;
+      --cell: #1c2840;
+      --cell-filled: #22314d;
+      color-scheme: dark;
   }
+}
+
+/* Accent colors, light then dark */
+:root[data-accent="ocean"] { --jade: #2557a7; --jade-soft: #e4ecf8; --jade-ink: #ffffff; }
+:root[data-theme="dark"][data-accent="ocean"] { --jade: #7aa7f0; --jade-soft: #1b2c4a; --jade-ink: #0b1424; }
+:root[data-accent="plum"] { --jade: #7a3e8f; --jade-soft: #f2e7f6; --jade-ink: #ffffff; }
+:root[data-theme="dark"][data-accent="plum"] { --jade: #c79ae0; --jade-soft: #33213f; --jade-ink: #1a0f20; }
+:root[data-accent="amber"] { --jade: #94570f; --jade-soft: #f8ecdc; --jade-ink: #ffffff; }
+:root[data-theme="dark"][data-accent="amber"] { --jade: #e3a25a; --jade-soft: #3a2a16; --jade-ink: #1e1306; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-accent="ocean"] { --jade: #7aa7f0; --jade-soft: #1b2c4a; --jade-ink: #0b1424; }
+  :root:not([data-theme="light"])[data-accent="plum"] { --jade: #c79ae0; --jade-soft: #33213f; --jade-ink: #1a0f20; }
+  :root:not([data-theme="light"])[data-accent="amber"] { --jade: #e3a25a; --jade-soft: #3a2a16; --jade-ink: #1e1306; }
 }
 
 * { box-sizing: border-box; }
@@ -313,6 +348,24 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
 .filter-error { color: var(--danger); font-size: 14px; }
 .modal-filter { margin: 0 20px 12px; }
 .modal-filter .filter-bar { padding: 10px 12px; }
+
+/* Settings */
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.choice {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px; cursor: pointer; text-align: left;
+  border-radius: var(--radius); border: 2px solid var(--line); background: var(--surface);
+}
+.choice:hover { border-color: var(--line-strong); }
+.choice.on { border-color: var(--jade); background: var(--jade-soft); }
+.choice-name { font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+.choice.on .choice-name::after { content: '✓'; color: var(--jade); }
+.choice-note { font-size: 13px; color: var(--muted); }
+.mini { display: flex; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.mini-half { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.mini-bar { height: 7px; border-radius: 4px; width: 70%; }
+.mini-bar.short { width: 45%; }
+.mini-btn { margin-top: auto; height: 14px; width: 50%; border-radius: 4px; background: var(--jade); }
+.swatch { height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; }
 
 /* History */
 .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
