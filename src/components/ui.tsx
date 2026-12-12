@@ -1,8 +1,8 @@
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { formatOutDate, LETTERS } from '../../shared/lej';
+import { LETTERS } from '../../shared/lej';
 import { plural } from '../api';
 import { useDatasets } from '../datasets';
-import { useOuts } from '../outs';
+import { useAuth } from '../auth';
 
 export function Page({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -142,44 +142,10 @@ export function DigitCells({
   );
 }
 
-/** Pick a saved previous out to copy into a 20-digit entry. Hidden until an out is saved. */
-export function OutPicker({
-  onPick,
-  label = 'Use a previous out',
-  placeholder,
-  className = '',
-}: {
-  onPick: (lej: string, date: string) => void;
-  label?: string;
-  /** Text shown in the closed list; defaults to the label. */
-  placeholder?: string;
-  className?: string;
-}) {
-  const { outs } = useOuts();
-  if (outs.length === 0) return null;
-  return (
-    <select
-      className={`out-picker ${className}`}
-      value=""
-      aria-label={label}
-      onChange={(e) => {
-        const o = outs.find((x) => x.id === Number(e.target.value));
-        if (o) onPick(o.lej, o.draw_date);
-      }}
-    >
-      <option value="">{placeholder ?? `${label} …`}</option>
-      {outs.map((o) => (
-        <option key={o.id} value={o.id}>
-          {formatOutDate(o.draw_date)}   {o.lej}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 /** The data file the tools read, chosen once for the whole app. */
 export function DataFileBar() {
   const { datasets, selectedId, select, upload, loadError } = useDatasets();
+  const isAdmin = useAuth().user?.role === 'admin';
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -211,10 +177,14 @@ export function DataFileBar() {
           ))}
         </select>
       </label>
-      <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} disabled={busy}>
-        {busy ? 'Uploading …' : 'Upload .txt'}
-      </button>
-      <input ref={input} type="file" accept=".txt,.csv,text/plain" className="visually-hidden" aria-label="Upload data file" onChange={(e) => onFile(e.target.files?.[0])} />
+      {isAdmin && (
+        <>
+          <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} disabled={busy}>
+            {busy ? 'Uploading …' : 'Upload .txt'}
+          </button>
+          <input ref={input} type="file" accept=".txt,.csv,text/plain" className="visually-hidden" aria-label="Upload data file" onChange={(e) => onFile(e.target.files?.[0])} />
+        </>
+      )}
       {(error || loadError) && (
         <p className="data-bar-error" role="alert">
           {error || loadError}
@@ -227,8 +197,15 @@ export function DataFileBar() {
 /** Reminder shown in tools that need a data file when none exists yet. */
 export function NeedsDataFile() {
   const { datasets } = useDatasets();
+  const isAdmin = useAuth().user?.role === 'admin';
   if (datasets.length) return null;
-  return <Status kind="info">Upload a data file (.txt of letter combinations) with the button at the top, or make one in Generate Lav-Xuj.</Status>;
+  return (
+    <Status kind="info">
+      {isAdmin
+        ? 'Upload a data file (.txt of letter combinations) with the button at the top, or make one in Generate Lav-Xuj.'
+        : 'There are no data files yet. Ask an admin to add one.'}
+    </Status>
+  );
 }
 
 /** H, T or F as three buttons, each showing the catch digits it would use. */

@@ -16,6 +16,8 @@ type MainRun = Extract<Run, { tool: 'main' }>;
 const isLej = (v = '') => /^\d{20}$/.test(v);
 const isHtf = (v = '') => /^\d{3}$/.test(v);
 const digitCount = (v = '') => v.replace(/\D/g, '').length;
+/** A draw's HTF: the 4th, 5th and 6th digits of its 20 numbers (letters E, F, G). */
+const htfOf = (out: string) => out.slice(3, 6);
 
 export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRun: () => void }) {
   const { selectedId, datasets } = useDatasets();
@@ -56,16 +58,29 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
     setError('');
   };
 
-  const setRow = (setter: typeof setLej, row: number, v: string) => {
-    setter((prev) => ({ ...prev, [row]: v }));
-    if (setter === setLej) setSource((prev) => ({ ...prev, [row]: '' }));
+  /**
+   * Set one row's 20 numbers. Once they're complete, the row above gets its HTF from them:
+   * row r's HTF ("Xuj r-1 HTF") is the 4th, 5th and 6th digits of row r-1's out. Row 2's
+   * HTF comes from the latest draw, which isn't on the board, so it's typed by hand.
+   */
+  const setLejRow = (row: number, value: string, fromDate = '') => {
+    setLej((prev) => ({ ...prev, [row]: value }));
+    setSource((prev) => ({ ...prev, [row]: fromDate }));
+    if (isLej(value)) setCatches((prev) => ({ ...prev, [row + 1]: htfOf(value) }));
     edited();
   };
 
-  /** Copy a saved previous out into one row's 20 cells. */
-  const fillRow = (row: number, out: string, date: string) => {
-    setLej((prev) => ({ ...prev, [row]: out }));
-    setSource((prev) => ({ ...prev, [row]: date }));
+  const setHtfRow = (row: number, value: string) => {
+    setCatches((prev) => ({ ...prev, [row]: value }));
+    edited();
+  };
+
+  /** Add a row on top, giving it its HTF from the row below if that's already filled in. */
+  const addRow = () => {
+    const top = rowCount + 2;
+    const below = lej[top - 1];
+    if (isLej(below) && !(catches[top] ?? '').trim()) setCatches((prev) => ({ ...prev, [top]: htfOf(below!) }));
+    setRowCount(rowCount + 1);
     edited();
   };
 
@@ -131,7 +146,7 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
             <span className="stepper-value" aria-live="polite">
               {rowCount} rows
             </span>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="More rows" disabled={rowCount >= MAX_ROWS} onClick={() => { setRowCount(rowCount + 1); edited(); }}>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="More rows" disabled={rowCount >= MAX_ROWS} onClick={addRow}>
               +
             </button>
           </div>
@@ -139,6 +154,7 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
         }
       >
         <Status kind="info">{notice}</Status>
+        <p className="hint">Each row's HTF fills in from the 4th, 5th and 6th numbers of the row below it. Type the HTF for 2 Xuj Dhau los yourself.</p>
 
         <div className="board">
           <div className="board-row board-head" aria-hidden>
@@ -166,8 +182,8 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
                     {source[r] ? 'Change' : 'Choose previous out'}
                   </button>
                 </div>
-                <DigitCells value={lej[r] ?? ''} onChange={(v) => setRow(setLej, r, v)} length={20} labels={LETTER_LABELS} ariaLabel={`${r} Xuj Dhau los lej`} autoFocus={i === 0} />
-                <DigitCells value={catches[r] ?? ''} onChange={(v) => setRow(setCatches, r, v)} length={3} labels={HTF_LABELS} ariaLabel={`${r} Xuj Dhau los HTF`} />
+                <DigitCells value={lej[r] ?? ''} onChange={(v) => setLejRow(r, v)} length={20} labels={LETTER_LABELS} ariaLabel={`${r} Xuj Dhau los lej`} autoFocus={i === 0} />
+                <DigitCells value={catches[r] ?? ''} onChange={(v) => setHtfRow(r, v)} length={3} labels={HTF_LABELS} ariaLabel={`${r} Xuj Dhau los HTF`} />
               </div>
             );
           })}
@@ -176,7 +192,7 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
           open={pickerRow !== null}
           title={`Choose a previous out for ${pickerRow} Xuj Dhau los`}
           onClose={() => setPickerRow(null)}
-          onPick={(o) => pickerRow !== null && fillRow(pickerRow, o.lej, o.draw_date)}
+          onPick={(o) => pickerRow !== null && setLejRow(pickerRow, o.lej, o.draw_date)}
           usedIn={(o) => {
             const r = rows.find((row) => row !== pickerRow && source[row] === o.draw_date && lej[row] === o.lej);
             return r ? `In row ${r}` : null;

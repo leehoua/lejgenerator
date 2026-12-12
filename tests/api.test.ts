@@ -14,9 +14,18 @@ let server: Server;
 let base: string;
 let datasetId: number;
 
-const api = async (path: string, init?: RequestInit) => {
-  const res = await fetch(base + path, init);
+/** The signed-in session cookie used by api(); tests start signed in as the default admin. */
+let cookie = '';
+const api = async (path: string, init: RequestInit = {}, as = cookie) => {
+  const headers = new Headers(init.headers);
+  if (as) headers.set('Cookie', as);
+  const res = await fetch(base + path, { ...init, headers });
   return { res, body: res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text() };
+};
+const signIn = async (path: string, username: string, password: string) => {
+  const res = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+  const set = res.headers.get('set-cookie') ?? '';
+  return { res, body: await res.json(), cookie: set.split(';')[0] };
 };
 const post = (path: string, body: unknown) =>
   api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -32,6 +41,9 @@ beforeAll(async () => {
   server = createApp(db).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const admin = await signIn('/api/auth/login', 'adminuser', 'adminpassword');
+  expect(admin.res.status).toBe(200);
+  cookie = admin.cookie;
   // Windows line endings, to check they're handled like the Python version
   const { res, body } = await uploadText('combo.txt', ref.data.replace(/\n/g, '\r\n'));
   expect(res.status).toBe(201);
@@ -82,7 +94,7 @@ describe('tools match the Python version through the API', () => {
       expect(dl.body).toBe(c.csv[i]);
       expect(run.summary.counts[level]).toBe(c.csv[i].split('\n').length - 2);
     }
-    const zipRes = await fetch(`${base}/api/runs/${run.id}/zip`);
+    const zipRes = await fetch(`${base}/api/runs/${run.id}/zip`, { headers: { Cookie: cookie } });
     const zip = await JSZip.loadAsync(await zipRes.arrayBuffer());
     expect(await Promise.all([2, 3, 4, 5].map((l) => zip.file(`Lej_Match_${l}.csv`)!.async('string')))).toEqual(c.csv);
   });
@@ -131,6 +143,75 @@ describe('large data files (several compressed blocks)', () => {
   }, 60_000);
 });
 
+describe('accounts and roles', () => {
+  it('requires signing in for everything except health and sign-in', async () => {
+    expect((await api('/api/outs', {}, '')).res.status).toBe(401);
+    expect((await api('/api/health', {}, '')).res.status).toBe(200);
+  });
+
+  it('has the default admin, flagged to change the password', async () => {
+    const meRes = await api('/api/auth/me');
+    expect(meRes.body).toMatchObject({ username: 'adminuser', role: 'admin', mustChangePassword: true });
+    expect((await signIn('/api/auth/login', 'adminuser', 'wrong-password')).res.status).toBe(401);
+  });
+
+  it('signs up new people as normal users, who can generate but not manage data files', async () => {
+    const su = await signIn('/api/auth/signup', 'Maiv', 'password123');
+    expect(su.res.status).toBe(201);
+    expect(su.body).toMatchObject({ username: 'Maiv', role: 'user' });
+    expect((await signIn('/api/auth/signup', 'maiv', 'password123')).res.status).toBe(409); // names ignore case
+    expect((await signIn('/api/auth/signup', 'x', 'password123')).res.status).toBe(400);
+    expect((await signIn('/api/auth/signup', 'someone', 'short')).res.status).toBe(400);
+    const user = su.cookie;
+
+    expect((await api('/api/datasets', {}, user)).res.status).toBe(200);
+    const fd = new FormData();
+    fd.append('file', new Blob(['BCD\n']), 'mine.txt');
+    expect((await api('/api/datasets', { method: 'POST', body: fd }, user)).res.status).toBe(403);
+    expect((await api(`/api/datasets/${datasetId}`, { method: 'DELETE' }, user)).res.status).toBe(403);
+    expect((await api('/api/lavxuj/download?start=1&end=1', {}, user)).res.status).toBe(403);
+    expect((await api('/api/users', {}, user)).res.status).toBe(403);
+    const c = ref.main[0];
+    const run = await api('/api/runs/main', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ datasetId, lej: c.lej, catches: c.catches, htf: c.htf, prefix: 'U' }),
+    }, user);
+    expect(run.res.status).toBe(201);
+    await api(`/api/runs/${run.body.id}`, { method: 'DELETE' });
+
+    const logout = await api('/api/auth/logout', { method: 'POST' }, user);
+    expect(logout.res.status).toBe(204);
+    expect((await api('/api/auth/me', {}, user)).res.status).toBe(401);
+  });
+
+  it('lets the admin manage accounts, and keeps at least one admin', async () => {
+    const users = (await api('/api/users')).body;
+    const maiv = users.find((u: { username: string }) => u.username === 'Maiv');
+    const self = users.find((u: { username: string }) => u.username === 'adminuser');
+    const patch = (uid: number, role: string) => api(`/api/users/${uid}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) });
+    expect((await patch(maiv.id, 'admin')).body.role).toBe('admin');
+    expect((await patch(maiv.id, 'user')).body.role).toBe('user');
+    expect((await patch(self.id, 'user')).res.status).toBe(400);
+    expect((await api(`/api/users/${self.id}`, { method: 'DELETE' })).res.status).toBe(400);
+
+    const reset = await post(`/api/users/${maiv.id}/password`, { password: 'temporary123' });
+    expect(reset.res.status).toBe(204);
+    const again = await signIn('/api/auth/login', 'maiv', 'temporary123');
+    expect(again.body).toMatchObject({ role: 'user', mustChangePassword: true });
+    expect((await api(`/api/users/${maiv.id}`, { method: 'DELETE' })).res.status).toBe(204);
+    expect((await signIn('/api/auth/login', 'maiv', 'temporary123')).res.status).toBe(401);
+  });
+
+  it('changes a password and clears the change-password flag', async () => {
+    const su = await signIn('/api/auth/signup', 'pao', 'firstpass1');
+    const change = (current: string, next: string) =>
+      api('/api/auth/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current, next }) }, su.cookie);
+    expect((await change('wrong', 'secondpass2')).res.status).toBe(400);
+    expect((await change('firstpass1', 'secondpass2')).body.mustChangePassword).toBe(false);
+    expect((await signIn('/api/auth/login', 'pao', 'secondpass2')).res.status).toBe(200);
+  });
+});
+
 describe('previous outs', () => {
   it('saves, lists newest first, edits and deletes', async () => {
     const a = await post('/api/outs', { lej: '1234567891 2345678900', date: '01/25/2026' });
@@ -173,7 +254,7 @@ describe('row count', () => {
     expect(Object.keys(run.summary.counts)).toEqual(['2', '3']);
     expect((await api(`/api/runs/${run.id}/download?level=3`)).body).toBe(c.csv[1]);
     expect((await api(`/api/runs/${run.id}/download?level=4`)).res.status).toBe(400);
-    const zip = await JSZip.loadAsync(await (await fetch(`${base}/api/runs/${run.id}/zip`)).arrayBuffer());
+    const zip = await JSZip.loadAsync(await (await fetch(`${base}/api/runs/${run.id}/zip`, { headers: { Cookie: cookie } })).arrayBuffer());
     expect(Object.keys(zip.files).sort()).toEqual(['Three_Match_2.csv', 'Three_Match_3.csv']);
     await api(`/api/runs/${run.id}`, { method: 'DELETE' });
   });

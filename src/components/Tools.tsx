@@ -4,7 +4,8 @@ import { deleteDuplicates, formatOutDate, lavXujLineCount, safeFileName, txisLej
 import { api, downloadUrl, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
 import { usePrefill, type Prefill } from '../prefill';
-import { DigitCells, LETTER_LABELS, NeedsDataFile, OutPicker, OutputBox, Page, Section, Status } from './ui';
+import { DigitCells, LETTER_LABELS, NeedsDataFile, OutputBox, Page, Section, Status } from './ui';
+import { OutsDialog } from './OutsDialog';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isLej = (v = '') => /^\d{20}$/.test(v);
@@ -24,22 +25,20 @@ function ResultRow({ title, detail, file, url }: { title: string; detail: string
   );
 }
 
-/** A 20-digit entry that can be typed or copied from a previous out. */
+/** A 20-digit entry that can be typed or copied from a previous out (chosen in a pop-up). */
 function LejField({ label, value, onChange, autoFocus }: { label: string; value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
   const [from, setFrom] = useState('');
+  const [choosing, setChoosing] = useState(false);
   return (
     <div className="field">
       <div className="field-head">
         <span className="label">
           {label}
-          {from && <span className="hint"> (out of {formatOutDate(from)})</span>}
+          {from && <span className="row-source-inline"> From {formatOutDate(from)}</span>}
         </span>
-        <OutPicker
-          onPick={(lej, date) => {
-            onChange(lej);
-            setFrom(date);
-          }}
-        />
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setChoosing(true)} aria-label={`Choose a previous out for ${label}`}>
+          {from ? 'Change' : 'Choose previous out'}
+        </button>
       </div>
       <DigitCells
         value={value}
@@ -52,6 +51,15 @@ function LejField({ label, value, onChange, autoFocus }: { label: string; value:
         ariaLabel={label}
         autoFocus={autoFocus}
         size="lg"
+      />
+      <OutsDialog
+        open={choosing}
+        title={`Choose a previous out for ${label}`}
+        onClose={() => setChoosing(false)}
+        onPick={(o) => {
+          onChange(o.lej);
+          setFrom(o.draw_date);
+        }}
       />
     </div>
   );

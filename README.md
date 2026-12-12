@@ -22,6 +22,15 @@ The app reads two settings, the same names Vercel's Turso integration creates:
 
 If neither setting is present, the app uses a local file, `data/lej.db`, so it still works offline. To keep that file somewhere else, set `LEJ_DB=path\to\file.db`.
 
+## Accounts
+
+- Everyone logs in. **Sign up** creates a normal **user** account.
+- The first start creates the admin account **`adminuser`** with password **`adminpassword`**. The app shows a banner until that password is changed. Change it straight away (Settings > Password): anyone who knows the default can log in as admin.
+- **Users** can generate, use Find Catch, manage Previous outs, see History, and pick an existing data file.
+- **Admins** can also upload and delete data files, use Generate Lav-Xuj, and manage accounts on the **Users** page (make someone an admin, reset a password, delete an account). The server enforces this, not just the menu.
+- Data (previous outs, data files, history) is shared by everyone.
+- Passwords are stored as salted scrypt hashes. Sign-ins last 30 days, in an httpOnly cookie.
+
 ## Deploy on Vercel
 
 - Vercel serves the built React app from `dist/`. The Express server runs as a Vercel Function from `api/index.ts`, and `vercel.json` sends every `/api/...` request to it.
@@ -54,7 +63,7 @@ npm start          # open http://localhost:3001
 
 The tables are created automatically on first start. To use another port, set `PORT`.
 
-**Tests:** run `npm test` to check every tool against the original Python output (57 tests).
+**Tests:** run `npm test` to check every tool against the original Python output (71 tests).
 
 ## What's stored in the database
 
@@ -88,6 +97,7 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 | `server/env.ts` | Reads the database settings from `.env` / `.env.local` or the environment. |
 | `server/db.ts` | Database schema and queries (`@libsql/client`, for Turso or a local file). |
 | `server/check.ts` | `npm run db:check`: tests the connection. |
+| `server/auth.ts` | Accounts, passwords and sign-in sessions. |
 | `server/app.ts` | API routes: data files, runs and downloads. |
 | `server/index.ts` | Starts the server locally, and serves the built React app with `npm start`. |
 | `api/index.ts` | The same server as a Vercel Function. |
@@ -96,7 +106,8 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 | `src/components/Tools.tsx` | Find Catch, Generate Lav-Xuj, Txis Lej, Delete Duplicates. |
 | `src/components/Records.tsx` | Data files and History pages. |
 | `src/components/PreviousOuts.tsx` | Previous outs page. |
-| `src/components/Settings.tsx`, `src/theme.ts` | Settings page and the saved theme. |
+| `src/components/Settings.tsx`, `src/theme.ts` | Settings page (password, theme). |
+| `src/components/Login.tsx`, `src/components/Users.tsx`, `src/auth.tsx` | Log in / Sign up, the admin's Users page, and who's signed in. |
 | `src/components/ui.tsx` | Shared pieces, including the digit cells used for every 20-digit entry. |
 | `tests/` | Logic tests and API tests (on a temporary in-memory database), compared with output from the original Python code. |
 
@@ -107,6 +118,7 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 - **Clear rows** asks before clearing anything.
 - There's no SET button any more. The page shows what's missing, and Generate turns on once every row is filled. H, T and F are three buttons that show the digits each one would use.
 - Txis Lej and Delete Duplicates update as you type.
+- In Lej Generator, each row's HTF fills in from the 4th, 5th and 6th numbers of the row below it; only the HTF for 2 Xuj Dhau los is typed by hand.
 - **Settings** chooses the appearance (System, Light or Dark) and an accent color (Jade, Ocean, Plum or Amber). The choice is saved in that browser, so each device can have its own.
 
 ## Other changes from the Python version

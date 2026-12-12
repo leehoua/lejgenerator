@@ -122,7 +122,7 @@ h1, h2, p { margin: 0; }
 .nav-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .nav-item.active .nav-count { color: var(--jade); }
 
-.main { padding: 28px 40px 80px; min-width: 0; max-width: 1120px; width: 100%; }
+.main { padding: 28px 40px 80px; min-width: 0; max-width: 1120px; width: 100%; overflow-x: clip; }
 
 /* ------------------------------------------------------------- data file bar */
 .data-bar {
@@ -208,6 +208,7 @@ textarea.text { resize: vertical; font-variant-numeric: tabular-nums; line-heigh
 .row-name small { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .board-row.is-ready .row-name span::after { content: ' ✓'; color: var(--jade); }
 .row-name .row-source { color: var(--jade); font-weight: 700; }
+.row-source-inline { color: var(--jade); font-weight: 700; margin-left: 6px; }
 .row-choose { margin-top: 6px; align-self: flex-start; padding: 4px 10px; font-size: 13px; }
 
 /* ----------------------------------------------------- choose-out window */
@@ -224,7 +225,7 @@ dialog.modal::backdrop { background: rgb(15 23 36 / .55); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; }
 .modal-head h2 { font-size: 19px; }
 .modal-search { margin: 0 20px 12px; width: calc(100% - 40px); }
-.modal-body { overflow-y: auto; margin: 0 20px; border: 1px solid var(--line); border-radius: var(--radius); }
+.modal-body { position: relative; overflow-y: auto; margin: 0 20px; border: 1px solid var(--line); border-radius: var(--radius); }
 .modal-foot { padding: 10px 20px 16px; }
 .modal-empty { margin: 0 20px 20px; }
 .pick-table th { position: sticky; top: 0; z-index: 1; }
@@ -298,7 +299,8 @@ label.btn { position: relative; }
 .output { min-height: 8rem; }
 
 /* ------------------------------------------------------------------ tables */
-.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+/* position: relative keeps screen-reader-only labels inside the scroll area (they're absolutely positioned). */
+.table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 table { width: 100%; border-collapse: collapse; font-size: 15px; }
 th { text-align: left; font-size: 14px; font-weight: 700; padding: 10px 14px; background: var(--cell); vertical-align: bottom; }
 td { padding: 10px 14px; border-top: 1px solid var(--line); vertical-align: middle; }
@@ -367,6 +369,32 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
 .mini-btn { margin-top: auto; height: 14px; width: 50%; border-radius: 4px; background: var(--jade); }
 .swatch { height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; }
 
+/* Log in */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+.login-card {
+  width: min(400px, 100%); display: flex; flex-direction: column; gap: 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 28px;
+}
+.login-brand { padding: 0 0 4px; }
+.login-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--radius); background: var(--cell); border: 1px solid var(--line); }
+.login-tabs button { border: 0; background: none; padding: 8px; border-radius: 7px; font-weight: 700; cursor: pointer; color: var(--muted); }
+.login-tabs button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.login-switch { text-align: center; }
+.link { border: 0; background: none; padding: 0; color: var(--jade); font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.splash { min-height: 100vh; }
+
+/* Signed-in account, banner, users */
+.account { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 12px 10px 0; border-top: 1px solid var(--line); }
+.account-who { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.account-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; padding: 12px 16px; border-radius: var(--radius); background: var(--gold-soft); border: 1px solid color-mix(in srgb, var(--gold) 50%, transparent); font-weight: 700; }
+.tag-warn { color: var(--danger); background: var(--danger-soft); }
+.reset-row { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.users-table select { width: auto; min-width: 6.5rem; padding: 6px 28px 6px 10px; }
+.reset-row .text { width: 11rem; padding: 6px 10px; }
+.password-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 16px; align-items: start; }
+.password-form .button-row { grid-column: 1 / -1; }
+
 /* History */
 .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .history li { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 0; border-top: 1px solid var(--line); }
@@ -403,6 +431,13 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
   .toolbar-end { margin-left: 0; }
   .out-text { font-size: 16px; letter-spacing: 0.04em; }
   /* On narrow screens each out becomes a two-line card: the numbers, then the date and buttons. */
+  /* Each user becomes a card: name on top, then role and buttons. */
+  .users-table thead, .users-table td:nth-child(3) { display: none; }
+  .users-table tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 8px; padding: 10px 12px; }
+  .users-table tbody tr + tr { border-top: 1px solid var(--line); }
+  .users-table td { border-top: 0; padding: 0; }
+  .users-table td:first-child { grid-column: 1 / -1; }
+  .users-table .actions { white-space: normal; text-align: right; }
   .outs-table thead { display: none; }
   .outs-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .outs-table tbody tr > td:first-child { grid-column: 1 / -1; }
@@ -419,7 +454,7 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
 }
 
 @media (max-width: 860px) {
-  .shell { grid-template-columns: minmax(0, 1fr); }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .sidebar {
     position: sticky; z-index: 3; height: auto; display: flex; align-items: center; gap: 12px;
     padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--line); background: var(--canvas); overflow-x: auto;
@@ -431,6 +466,8 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
   .nav-group + .nav-group { padding-left: 6px; border-left: 1px solid var(--line); }
   .nav-title { display: none; }
   .nav-item { width: auto; white-space: nowrap; gap: 6px; }
+  .account { margin: 0; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); flex: none; }
+  .account-who .hint { display: none; }
   .main { padding: 20px 16px 64px; }
   .section { padding: 18px 16px; }
   .page-head h1 { font-size: 25px; }

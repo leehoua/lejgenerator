@@ -46,6 +46,23 @@ import {
   type RunRow,
 } from './db.js';
 import { readFileLines } from './readLines.js';
+import {
+  countAdmins,
+  createUser,
+  endAllSessions,
+  endSession,
+  findUserByName,
+  getUser,
+  listUsers,
+  sessionUser,
+  setPassword,
+  startSession,
+  validatePassword,
+  validateUsername,
+  verifyPassword,
+  type Role,
+  type User,
+} from './auth.js';
 
 /** Largest Lav-Xuj set saved to the database; bigger ranges can still be downloaded directly. */
 export const MAX_LAVXUJ_DB_LINES = 10_000_000;
@@ -97,6 +114,8 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
   const app = express();
   const upload = multer({ dest: path.join(os.tmpdir(), 'lej-uploads') });
   app.use(express.json({ limit: '1mb' }));
+  // Vercel sits in front of the app; trust it for https detection (Secure cookies).
+  app.set('trust proxy', 1);
 
   let db!: DB;
   let connectError: unknown = null;
@@ -140,13 +159,108 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     return d;
   };
 
+  // ---------------------------------------------------------------- accounts
+
+  const me = (res: Response) => res.locals.user as User;
+  const publicUser = (u: User) => ({ id: u.id, username: u.username, role: u.role, mustChangePassword: u.mustChangePassword, created_at: u.created_at });
+
+  app.post('/api/auth/signup', async (req, res) => {
+    const { username, password } = req.body ?? {};
+    const e = validateUsername(username) ?? validatePassword(password);
+    if (e) throw new HttpError(400, e);
+    if (await findUserByName(db, String(username))) throw new HttpError(409, 'That username is taken. Choose another one.');
+    const user = await createUser(db, String(username), String(password), 'user');
+    await startSession(db, user.id, req, res);
+    res.status(201).json(publicUser(user));
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const { username, password } = req.body ?? {};
+    const found = await findUserByName(db, String(username ?? ''));
+    if (!found || !(await verifyPassword(String(password ?? ''), found.hash))) {
+      await new Promise((r) => setTimeout(r, 400)); // slow down password guessing
+      throw new HttpError(401, 'Wrong username or password.');
+    }
+    await startSession(db, found.user.id, req, res);
+    res.json(publicUser(found.user));
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    await endSession(db, req, res);
+    res.status(204).end();
+  });
+
+  // Everything below needs a signed-in user.
+  app.use('/api', async (req, res, next) => {
+    const user = await sessionUser(db, req);
+    if (!user) return next(new HttpError(401, 'Please log in.'));
+    res.locals.user = user;
+    next();
+  });
+
+  /** Only admins may continue. */
+  const adminOnly = (_req: Request, res: Response, next: NextFunction) =>
+    me(res).role === 'admin' ? next() : next(new HttpError(403, 'Only an admin can do that.'));
+
+  app.get('/api/auth/me', (_req, res) => {
+    res.json(publicUser(me(res)));
+  });
+
+  app.post('/api/auth/password', async (req, res) => {
+    const { current, next: newPassword } = req.body ?? {};
+    const found = await findUserByName(db, me(res).username);
+    if (!found || !(await verifyPassword(String(current ?? ''), found.hash))) throw new HttpError(400, 'Your current password is wrong.');
+    const e = validatePassword(newPassword);
+    if (e) throw new HttpError(400, e);
+    if (String(newPassword) === String(current)) throw new HttpError(400, 'Choose a password different from the current one.');
+    await setPassword(db, me(res).id, String(newPassword));
+    res.json(publicUser((await getUser(db, me(res).id))!));
+  });
+
+  // Admin: manage accounts.
+  app.get('/api/users', adminOnly, async (_req, res) => {
+    res.json((await listUsers(db)).map(publicUser));
+  });
+
+  app.patch('/api/users/:id', adminOnly, async (req, res) => {
+    const userId = id(req.params.id);
+    const role = req.body?.role as Role;
+    if (role !== 'user' && role !== 'admin') throw new HttpError(400, 'Role must be user or admin.');
+    const target = await getUser(db, userId);
+    if (!target) throw new HttpError(404, 'That user no longer exists.');
+    if (target.id === me(res).id && role !== 'admin') throw new HttpError(400, "You can't remove your own admin role.");
+    await db.execute({ sql: 'UPDATE users SET role = ? WHERE id = ?', args: [role, userId] });
+    res.json(publicUser((await getUser(db, userId))!));
+  });
+
+  app.post('/api/users/:id/password', adminOnly, async (req, res) => {
+    const userId = id(req.params.id);
+    const e = validatePassword(req.body?.password);
+    if (e) throw new HttpError(400, e);
+    if (!(await getUser(db, userId))) throw new HttpError(404, 'That user no longer exists.');
+    // Another user must pick their own password next time, and their sign-ins end.
+    await setPassword(db, userId, String(req.body.password), userId !== me(res).id);
+    if (userId !== me(res).id) await endAllSessions(db, userId);
+    res.status(204).end();
+  });
+
+  app.delete('/api/users/:id', adminOnly, async (req, res) => {
+    const userId = id(req.params.id);
+    if (userId === me(res).id) throw new HttpError(400, "You can't delete your own account.");
+    const target = await getUser(db, userId);
+    if (target?.role === 'admin' && (await countAdmins(db)) <= 1) throw new HttpError(400, "You can't delete the last admin.");
+    await endAllSessions(db, userId);
+    await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [userId] });
+    res.status(204).end();
+  });
+
   // ------------------------------------------------------------------ data files
 
   app.get('/api/datasets', async (_req, res) => {
     res.json(await listDatasets(db));
   });
 
-  app.post('/api/datasets', upload.single('file'), async (req, res) => {
+  app.post('/api/datasets', adminOnly, upload.single('file'), async (req, res) => {
     const file = req.file;
     if (!file) throw new HttpError(400, 'Choose a .txt file to upload.');
     try {
@@ -163,7 +277,7 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     }
   });
 
-  app.post('/api/datasets/lavxuj', async (req, res) => {
+  app.post('/api/datasets/lavxuj', adminOnly, async (req, res) => {
     const { start, end, name } = req.body ?? {};
     const err = validateLavXuj(start, end);
     if (err) throw new HttpError(400, err);
@@ -185,13 +299,13 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     await streamLines(res, datasetBlocks(db, d.id), '\n');
   });
 
-  app.delete('/api/datasets/:id', async (req, res) => {
+  app.delete('/api/datasets/:id', adminOnly, async (req, res) => {
     await deleteDataFile(db, id(req.params.id));
     res.status(204).end();
   });
 
   // Lav-Xuj straight to a file, without saving it in the database.
-  app.get('/api/lavxuj/download', async (req, res) => {
+  app.get('/api/lavxuj/download', adminOnly, async (req, res) => {
     const { start, end, name } = req.query;
     const err = validateLavXuj(start, end);
     if (err) throw new HttpError(400, err);

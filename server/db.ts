@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { dbConfig } from './env.js';
+import { seedDefaultAdmin, USER_TABLES } from './auth.js';
 
 export type DB = Client;
 
@@ -63,7 +64,8 @@ export async function openDb(url?: string): Promise<DB> {
   const cfg = url ? { url, authToken: undefined } : dbConfig();
   if (cfg.url.startsWith('file:')) fs.mkdirSync(path.dirname(cfg.url.slice(5)), { recursive: true });
   const db = createClient({ url: cfg.url, authToken: cfg.authToken });
-  await db.batch(SCHEMA, 'write');
+  await db.batch([...SCHEMA, ...USER_TABLES], 'write');
+  await seedDefaultAdmin(db);
   // Remove data files left half-written by a server that stopped mid-upload.
   const stale = await db.execute(
     "SELECT id FROM data_files WHERE status = 'importing' AND created_at < datetime('now', '-30 minutes')",

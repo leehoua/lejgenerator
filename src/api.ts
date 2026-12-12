@@ -9,6 +9,17 @@ export interface Dataset {
   created_at: string;
 }
 
+export interface User {
+  id: number;
+  username: string;
+  role: 'user' | 'admin';
+  mustChangePassword: boolean;
+  created_at: string;
+}
+
+/** Fired when the server says the session is gone, so the app can show the login page. */
+export const UNAUTHORIZED_EVENT = 'lej:unauthorized';
+
 export interface Out {
   id: number;
   lej: string;
@@ -53,6 +64,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   const body = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (res.status === 401 && !path.startsWith('/api/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (!res.ok) throw new Error(body?.error ?? `Request failed (${res.status}).`);
   return body as T;
 }
@@ -64,6 +76,16 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export const api = {
+  me: () => request<User>('/api/auth/me'),
+  login: (username: string, password: string) => request<User>('/api/auth/login', json('POST', { username, password })),
+  signup: (username: string, password: string) => request<User>('/api/auth/signup', json('POST', { username, password })),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  changePassword: (current: string, next: string) => request<User>('/api/auth/password', json('POST', { current, next })),
+  users: () => request<User[]>('/api/users'),
+  setRole: (id: number, role: User['role']) => request<User>(`/api/users/${id}`, json('PATCH', { role })),
+  resetPassword: (id: number, password: string) => request<void>(`/api/users/${id}/password`, json('POST', { password })),
+  deleteUser: (id: number) => request<void>(`/api/users/${id}`, { method: 'DELETE' }),
+
   datasets: () => request<Dataset[]>('/api/datasets'),
   uploadDataset: (file: File) => {
     const fd = new FormData();
