@@ -5,6 +5,7 @@ import { defineConfig } from 'vite'
 // Express/SQLite server on port 3001.
 export default defineConfig({
   plugins: [react()],
+  base: process.env.VITE_BASE_PATH || '/react-vite-deploy',
   server: {
     proxy: { '/api': 'http://localhost:3001' },
   },
