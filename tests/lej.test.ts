@@ -9,6 +9,9 @@ import {
   lavXuj,
   lavXujLineCount,
   matchLevels,
+  formatDateTyping,
+  parseDate,
+  parseOutsText,
   readLines,
   toPairsCsv,
   txisLej,
@@ -58,5 +61,33 @@ describe('choosing how many rows to run', () => {
     expect(Object.keys(r).map(Number)).toEqual(matchLevels(10));
     expect([2, 3, 4, 5].map((l) => toPairsCsv(r[l]))).toEqual(c.csv);
     for (let l = 3; l <= 10; l++) expect(r[l].every((x) => r[l - 1].includes(x))).toBe(true);
+  });
+});
+
+describe('dates typed as 8 digits', () => {
+  it('formats while typing', () => {
+    expect(['0', '05', '051', '0516', '05162', '051620', '05162026', '051620261'].map(formatDateTyping)).toEqual([
+      '0', '05', '05/1', '05/16', '05/16/2', '05/16/20', '05/16/2026', '05/16/2026',
+    ]);
+    expect(formatDateTyping('5/16/2026')).toBe('5/16/2026'); // own slashes are left alone
+    // typing one key at a time on top of the slashes it already added
+    let v = '';
+    for (const ch of '05162026') v = formatDateTyping(v + ch);
+    expect(v).toBe('05/16/2026');
+    expect(formatDateTyping('05/16/')).toBe('05/16'); // backspacing past a slash
+  });
+  it('parses MMDDYYYY and rejects impossible dates', () => {
+    expect(parseDate('05162026')).toBe('2026-05-16');
+    expect(parseDate('02302026')).toBeNull();
+    expect(parseDate('5/6/2026')).toBe('2026-05-06');
+  });
+  it('accepts 8-digit dates when pasting many rows', () => {
+    const r = parseOutsText('12345678912345678900 05162026\n05172026\t98765432109876543210\n1234567891 2345678900, 05/18/2026');
+    expect(r.errors).toEqual([]);
+    expect(r.outs).toEqual([
+      { lej: '12345678912345678900', date: '2026-05-16' },
+      { lej: '98765432109876543210', date: '2026-05-17' },
+      { lej: '12345678912345678900', date: '2026-05-18' },
+    ]);
   });
 });

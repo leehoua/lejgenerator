@@ -259,17 +259,36 @@ export function safeFileName(name: string, fallback: string, ext = ''): string {
 
 // ------------------------------------------------------------- Previous outs
 
-/** Parse a draw date: MM/DD/YYYY (as in the original sheet), M/D/YYYY or YYYY-MM-DD. Returns YYYY-MM-DD or null. */
+/**
+ * Parse a draw date: MM/DD/YYYY (as in the original sheet), M/D/YYYY, MMDDYYYY (just the
+ * 8 digits, e.g. 05162026) or YYYY-MM-DD. Returns YYYY-MM-DD, or null if it isn't a real date.
+ */
 export function parseDate(raw: string): string | null {
   const s = (raw ?? '').trim();
   let y: number, m: number, d: number;
-  let match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  let match = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s) ?? /^(\d{2})(\d{2})(\d{4})$/.exec(s);
   if (match) [m, d, y] = [Number(match[1]), Number(match[2]), Number(match[3])];
   else if ((match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
   else return null;
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * Format a date box while typing: digits only ("05162026") get slashes added as they're
+ * typed ("05/16/2026"). Anything the person typed with their own slashes is left alone.
+ */
+export function formatDateTyping(raw: string): string {
+  if (/[^\d\s/]/.test(raw)) return raw;
+  // Slashes only where this function puts them (after MM and DD) count as automatic;
+  // any other layout, like 5/16/2026, was typed by hand and is kept as is.
+  const slashes = [...raw].flatMap((c, i) => (c === '/' ? [i] : []));
+  if (!slashes.every((i) => i === 2 || i === 5)) return raw;
+  const d = raw.replace(/\D/g, '').slice(0, 8);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`;
+  return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
 }
 
 /** YYYY-MM-DD → MM/DD/YYYY, the way dates are written in the original sheet. */
@@ -288,7 +307,15 @@ export function parseOutsText(text: string): { outs: { lej: string; date: string
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return;
-    const dateMatch = /(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})/.exec(line);
+    let dateMatch = /(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})/.exec(line);
+    // A date typed as 8 digits (05162026) must be its own word, before or after the numbers.
+    if (!dateMatch) {
+      const words = line.split(/[\s,;]+/);
+      const last = words.at(-1) ?? '';
+      const first = words[0] ?? '';
+      if (words.length > 1 && /^\d{8}$/.test(last) && parseDate(last)) dateMatch = [last, last] as unknown as RegExpExecArray;
+      else if (words.length > 1 && /^\d{8}$/.test(first) && parseDate(first)) dateMatch = [first, first] as unknown as RegExpExecArray;
+    }
     const date = dateMatch ? parseDate(dateMatch[1]) : null;
     const digits = (dateMatch ? line.replace(dateMatch[1], ' ') : line).replace(/[\s,;\t]/g, '');
     if (!date) errors.push(`Line ${i + 1}: no valid date (use MM/DD/YYYY).`);

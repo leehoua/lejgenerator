@@ -1,6 +1,6 @@
 // Previous outs: one table of each draw's 20 numbers and its date, saved in SQLite.
 import { useState } from 'react';
-import { formatOutDate, parseDate, parseOutsText } from '../../shared/lej';
+import { formatDateTyping, formatOutDate, parseDate, parseOutsText } from '../../shared/lej';
 import { api, plural, type Out } from '../api';
 import { useOuts } from '../outs';
 import { Page, Section, Status } from './ui';
@@ -124,7 +124,7 @@ function OutRow({
         <input
           className="text out-date-input"
           value={dateText}
-          onChange={(e) => setDateText(e.target.value)}
+          onChange={(e) => setDateText(formatDateTyping(e.target.value))}
           onKeyDown={keys}
           inputMode="numeric"
           autoComplete="off"
