@@ -33,7 +33,7 @@ If neither setting is present, the app uses a local file, `data/lej.db`, so it s
 
 ## Run it
 
-Requires [Node.js](https://nodejs.org) 20 or newer.
+Requires [Node.js](https://nodejs.org) 22 (the version Vercel builds with, set in `package.json`).
 
 ```bash
 npm install

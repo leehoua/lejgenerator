@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatOutDate } from '../../shared/lej';
 import type { Out } from '../api';
 import { useOuts } from '../outs';
+import { applyOutsFilter, DEFAULT_OUTS_FILTER } from '../outsFilter';
+import { OutsFilterBar } from './OutsFilterBar';
 
 export function OutsDialog({
   open,
@@ -21,6 +23,8 @@ export function OutsDialog({
   const { outs } = useOuts();
   const ref = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
+  // Kept between openings, so a chosen sort or date range stays while filling several rows.
+  const [filter, setFilter] = useState(DEFAULT_OUTS_FILTER);
 
   // Open and close the native dialog to match `open`; it handles focus and Escape.
   useEffect(() => {
@@ -32,11 +36,12 @@ export function OutsDialog({
     } else if (!open && d.open) d.close();
   }, [open]);
 
+  const { shown: byDate, error: filterError } = applyOutsFilter(outs, filter);
   const shown = useMemo(() => {
     const q = query.replace(/\s/g, '');
-    if (!q) return outs;
-    return outs.filter((o) => o.lej.includes(q) || formatOutDate(o.draw_date).includes(q) || o.draw_date.includes(q));
-  }, [outs, query]);
+    if (!q) return byDate;
+    return byDate.filter((o) => o.lej.includes(q) || formatOutDate(o.draw_date).includes(q) || o.draw_date.includes(q));
+  }, [byDate, query]);
 
   const pick = (o: Out) => {
     onPick(o);
@@ -71,6 +76,9 @@ export function OutsDialog({
             inputMode="numeric"
             autoFocus
           />
+          <div className="modal-filter">
+            <OutsFilterBar value={filter} onChange={setFilter} shown={shown.length} total={outs.length} error={filterError} />
+          </div>
           <div className="modal-body">
             <table className="pick-table">
               <thead>
@@ -111,14 +119,14 @@ export function OutsDialog({
                 {shown.length === 0 && (
                   <tr>
                     <td colSpan={3} className="empty-cell">
-                      No previous out matches “{query}”.
+                      {query ? `No previous out matches “${query}”.` : 'No previous outs on those dates.'}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
-          <p className="hint modal-foot">{`${shown.length} of ${outs.length}, newest first. Click a row to use it.`}</p>
+          <p className="hint modal-foot">Click a row to use it.</p>
         </>
       )}
     </dialog>

@@ -4,6 +4,8 @@ import { formatDateTyping, formatOutDate, parseDate, parseOutsText } from '../..
 import { api, plural, type Out } from '../api';
 import { useOuts } from '../outs';
 import { Page, Section, Status } from './ui';
+import { OutsFilterBar } from './OutsFilterBar';
+import { applyOutsFilter, DEFAULT_OUTS_FILTER } from '../outsFilter';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -147,6 +149,8 @@ function OutRow({
 
 export function PreviousOuts() {
   const { outs, refresh } = useOuts();
+  const [filter, setFilter] = useState(DEFAULT_OUTS_FILTER);
+  const { shown, error: filterError } = applyOutsFilter(outs, filter);
   const [drafts, setDrafts] = useState<number[]>([]);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState('');
@@ -184,7 +188,6 @@ export function PreviousOuts() {
           <button type="button" className={`btn btn-secondary ${pasteOpen ? 'is-on' : ''}`} aria-expanded={pasteOpen} onClick={() => setPasteOpen(!pasteOpen)}>
             Add multiple rows
           </button>
-          <span className="hint outs-count">{outs.length ? plural(outs.length, 'out') + ' saved, newest first' : ''}</span>
         </div>
 
         {pasteOpen && (
@@ -219,6 +222,8 @@ export function PreviousOuts() {
 
         <Status kind="success">{notice}</Status>
 
+        {outs.length > 0 && <OutsFilterBar value={filter} onChange={setFilter} shown={shown.length} total={outs.length} error={filterError} />}
+
         <div className="table-wrap">
           <table className="outs-table">
             <thead>
@@ -243,13 +248,20 @@ export function PreviousOuts() {
                   onRemove={() => setDrafts((d) => d.filter((k) => k !== key))}
                 />
               ))}
-              {outs.map((o) => (
+              {shown.map((o) => (
                 <OutRow key={`${o.id}-${o.lej}-${o.draw_date}`} out={o} duplicateDate={duplicateDate} onSaved={refresh} onRemove={refresh} />
               ))}
               {drafts.length === 0 && outs.length === 0 && (
                 <tr>
                   <td colSpan={3} className="empty-cell">
                     No previous outs yet. Use Add row or Add multiple rows.
+                  </td>
+                </tr>
+              )}
+              {outs.length > 0 && shown.length === 0 && (
+                <tr>
+                  <td colSpan={3} className="empty-cell">
+                    No previous outs on {filter.mode === 'day' ? 'that date' : 'those dates'}.
                   </td>
                 </tr>
               )}
