@@ -8,7 +8,7 @@ import { createClient, type Client, type InStatement, type Row } from '@libsql/c
 import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { dbConfig } from './env';
+import { dbConfig } from './env.js';
 
 export type DB = Client;
 

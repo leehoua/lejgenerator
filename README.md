@@ -22,6 +22,15 @@ The app reads two settings, the same names Vercel's Turso integration creates:
 
 If neither setting is present, the app uses a local file, `data/lej.db`, so it still works offline. To keep that file somewhere else, set `LEJ_DB=path\to\file.db`.
 
+## Deploy on Vercel
+
+- Vercel serves the built React app from `dist/`. The Express server runs as a Vercel Function from `api/index.ts`, and `vercel.json` sends every `/api/...` request to it.
+- The function reads `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from the Vercel project. Check they exist under **Project > Settings > Environment Variables** for **Production** (and Preview, if you use preview links). Redeploy after adding or changing them.
+- To check a deployment, open `https://<your-app>.vercel.app/api/health`. It shows `"ok": true` and the Turso host when connected. Otherwise it says which setting is missing or what went wrong.
+- On Vercel the app never falls back to a local file: without the Turso settings, it reports the problem instead of silently losing data.
+- Vercel limits a request to about 4.5 MB, so upload data files larger than that while running locally (`npm run dev`, connected to the same Turso database). Generate Lav-Xuj creates its data on the server, so it isn't affected.
+- `vite.config.ts` sets `base` to `/react-vite-deploy` unless `VITE_BASE_PATH` is set. `vercel.json` maps that path back to the site root, so the app opens at both `/` and `/react-vite-deploy/`.
+
 ## Run it
 
 Requires [Node.js](https://nodejs.org) 20 or newer.
@@ -80,7 +89,9 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 | `server/db.ts` | Database schema and queries (`@libsql/client`, for Turso or a local file). |
 | `server/check.ts` | `npm run db:check`: tests the connection. |
 | `server/app.ts` | API routes: data files, runs and downloads. |
-| `server/index.ts` | Starts the server, and serves the built React app in production. |
+| `server/index.ts` | Starts the server locally, and serves the built React app with `npm start`. |
+| `api/index.ts` | The same server as a Vercel Function. |
+| `vercel.json` | Sends `/api/...` to the function on Vercel. |
 | `src/components/LejGenerator.tsx` | Main window (`LejGenerator.py`). |
 | `src/components/Tools.tsx` | Find Catch, Generate Lav-Xuj, Txis Lej, Delete Duplicates. |
 | `src/components/Records.tsx` | Data files and History pages. |

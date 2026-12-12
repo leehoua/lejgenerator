@@ -15,5 +15,5 @@
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["server", "shared", "tests"]
+  "include": ["server", "shared", "tests", "api"]
 }

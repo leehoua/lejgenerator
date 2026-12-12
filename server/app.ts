@@ -24,7 +24,7 @@ import {
   validateLavXuj,
   validateLej,
   validateMainInput,
-} from '../shared/lej';
+} from '../shared/lej.js';
 import {
   datasetBlocks,
   deleteDataFile,
@@ -43,8 +43,8 @@ import {
   updateOut,
   type DB,
   type RunRow,
-} from './db';
-import { readFileLines } from './readLines';
+} from './db.js';
+import { readFileLines } from './readLines.js';
 
 /** Largest Lav-Xuj set saved to the database; bigger ranges can still be downloaded directly. */
 export const MAX_LAVXUJ_DB_LINES = 10_000_000;
@@ -88,10 +88,43 @@ async function streamLines(res: Response, blocks: Iterable<Iterable<string>> | A
 /** Wrap a plain line generator as blocks, for streamLines. */
 const asBlocks = (lines: Iterable<string>) => [lines];
 
-export function createApp(db: DB) {
+/**
+ * Build the Express app. `database` may still be connecting (on Vercel each cold start
+ * connects again); API requests wait for it, and report clearly if it can't connect.
+ */
+export function createApp(database: DB | Promise<DB>, label = 'database') {
   const app = express();
   const upload = multer({ dest: path.join(os.tmpdir(), 'lej-uploads') });
   app.use(express.json({ limit: '1mb' }));
+
+  let db!: DB;
+  let connectError: unknown = null;
+  const ready = Promise.resolve(database).then(
+    (d) => {
+      db = d;
+    },
+    (e) => {
+      connectError = e;
+    },
+  );
+
+  // Shows whether the server can reach the database, e.g. https://your-app.vercel.app/api/health
+  app.get('/api/health', async (_req, res) => {
+    await ready;
+    if (connectError) {
+      return res.status(503).json({ ok: false, database: label, error: connectError instanceof Error ? connectError.message : String(connectError) });
+    }
+    const n = await db.execute('SELECT COUNT(*) AS n FROM outs');
+    res.json({ ok: true, database: label, previousOuts: Number(n.rows[0].n) });
+  });
+
+  app.use('/api', async (_req, _res, next) => {
+    await ready;
+    if (connectError) {
+      return next(new HttpError(503, `Can't reach the database (${label}): ${connectError instanceof Error ? connectError.message : connectError}`));
+    }
+    next();
+  });
 
   const dataset = async (raw: unknown) => {
     const d = await getDataset(db, id(raw));

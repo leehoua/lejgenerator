@@ -1,6 +1,6 @@
 // npm run db:check — confirms the database settings work and shows what's stored.
-import { openDb } from './db';
-import { dbConfig } from './env';
+import { openDb } from './db.js';
+import { dbConfig } from './env.js';
 
 try {
   const cfg = dbConfig();
