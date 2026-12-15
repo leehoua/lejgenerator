@@ -39,7 +39,8 @@ const SCHEMA = [
     file_name     TEXT    NOT NULL,
     params        TEXT    NOT NULL,
     summary       TEXT    NOT NULL,
-    created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+    created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+    user_id       INTEGER
   )`,
   // Matched pairs of a run as compressed blocks. level = 2.. for Match files, 1 for 1 Lav Xuj.
   `CREATE TABLE IF NOT EXISTS run_blocks (
@@ -66,6 +67,7 @@ export async function openDb(url?: string): Promise<DB> {
   const db = createClient({ url: cfg.url, authToken: cfg.authToken });
   await db.batch([...SCHEMA, ...USER_TABLES], 'write');
   await migrateUsers(db);
+  await migrateRuns(db);
   await seedDefaultAdmin(db);
   // Remove data files left half-written by a server that stopped mid-upload.
   const stale = await db.execute(
@@ -236,6 +238,10 @@ export async function* datasetBlocks(db: DB, id: number, from = 0, count = Infin
 
 export interface RunRow {
   id: number;
+  /** Who ran it. null for runs saved before History was kept per user. */
+  user_id: number | null;
+  /** Their current username, or null if that account was deleted (or user_id is null). */
+  run_by: string | null;
   tool: 'main' | 'one' | 'find';
   dataset_id: number | null;
   dataset_name: string;
@@ -246,6 +252,8 @@ export interface RunRow {
 
 const toRun = (r: Row): RunRow => ({
   id: Number(r.id),
+  user_id: r.user_id === null || r.user_id === undefined ? null : Number(r.user_id),
+  run_by: r.run_by === null || r.run_by === undefined ? null : String(r.run_by),
   tool: r.tool as RunRow['tool'],
   dataset_id: r.file_id === null ? null : Number(r.file_id),
   dataset_name: String(r.file_name),
@@ -256,12 +264,12 @@ const toRun = (r: Row): RunRow => ({
 
 export async function insertRun(
   db: DB,
-  run: { tool: RunRow['tool']; dataset: DatasetRow; params: unknown; summary: unknown },
+  run: { tool: RunRow['tool']; userId: number; dataset: DatasetRow; params: unknown; summary: unknown },
   results: { level: number; lines: string[] }[] = [],
 ): Promise<RunRow> {
   const res = await db.execute({
-    sql: 'INSERT INTO generate_runs (tool, file_id, file_name, params, summary) VALUES (?, ?, ?, ?, ?) RETURNING id',
-    args: [run.tool, run.dataset.id, run.dataset.name, JSON.stringify(run.params), JSON.stringify(run.summary)],
+    sql: 'INSERT INTO generate_runs (tool, user_id, file_id, file_name, params, summary) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
+    args: [run.tool, run.userId, run.dataset.id, run.dataset.name, JSON.stringify(run.params), JSON.stringify(run.summary)],
   });
   const id = Number(res.rows[0].id);
   try {
@@ -277,14 +285,27 @@ export async function insertRun(
   return (await getRun(db, id))!;
 }
 
+const RUN_SELECT = 'SELECT g.*, u.username AS run_by FROM generate_runs g LEFT JOIN users u ON u.id = g.user_id';
+
 export async function getRun(db: DB, id: number) {
-  const r = await db.execute({ sql: 'SELECT * FROM generate_runs WHERE id = ?', args: [id] });
+  const r = await db.execute({ sql: `${RUN_SELECT} WHERE g.id = ?`, args: [id] });
   return r.rows[0] ? toRun(r.rows[0]) : undefined;
 }
 
-export async function listRuns(db: DB, limit = 200) {
-  const r = await db.execute({ sql: 'SELECT * FROM generate_runs ORDER BY id DESC LIMIT ?', args: [limit] });
+/** Newest first. With userId, only that user's runs; without, everyone's (for admins). */
+export async function listRuns(db: DB, opts: { userId?: number; limit?: number } = {}) {
+  const limit = opts.limit ?? 200;
+  const r =
+    opts.userId === undefined
+      ? await db.execute({ sql: `${RUN_SELECT} ORDER BY g.id DESC LIMIT ?`, args: [limit] })
+      : await db.execute({ sql: `${RUN_SELECT} WHERE g.user_id = ? ORDER BY g.id DESC LIMIT ?`, args: [opts.userId, limit] });
   return r.rows.map(toRun);
+}
+
+/** Databases made before History was kept per user get the user_id column (old runs stay NULL). */
+async function migrateRuns(db: DB) {
+  const cols = await db.execute('PRAGMA table_info(generate_runs)');
+  if (!cols.rows.some((c) => c.name === 'user_id')) await db.execute('ALTER TABLE generate_runs ADD COLUMN user_id INTEGER');
 }
 
 export async function deleteRun(db: DB, id: number) {

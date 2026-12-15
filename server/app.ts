@@ -447,11 +447,16 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
 
   // ------------------------------------------------------------------------ runs
 
-  app.get('/api/runs', async (_req, res) => {
-    res.json((await listRuns(db)).map(runJson));
+  // History is per user: users see only their own runs. Admins see everyone's, or one
+  // user's with ?user=<id>.
+  app.get('/api/runs', async (req, res) => {
+    const user = me(res);
+    const userId = user.role !== 'admin' ? user.id : req.query.user !== undefined ? id(req.query.user) : undefined;
+    res.json((await listRuns(db, { userId })).map(runJson));
   });
 
   app.delete('/api/runs/:id', async (req, res) => {
+    await findRun(req.params.id, res); // only your own, unless you're an admin
     await deleteRun(db, id(req.params.id));
     res.status(204).end();
   });
@@ -480,7 +485,7 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     const counts = Object.fromEntries(levels.map((l) => [l, r[l].length]));
     const run = await insertRun(
       db,
-      { tool: 'main', dataset: d, params, summary: { counts } },
+      { tool: 'main', userId: me(res).id, dataset: d, params, summary: { counts } },
       levels.map((level) => ({ level, lines: r[level] })),
     );
     res.status(201).json(runJson(run));
@@ -499,7 +504,7 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     let all: string[] = [];
     for await (const block of datasetBlocks(db, d.id)) all = all.concat(generateOneXuj(block, params.lej, params.htfDigits, htf));
     const matches = uniqueSorted(all);
-    const run = await insertRun(db, { tool: 'one', dataset: d, params, summary: { count: matches.length } }, [
+    const run = await insertRun(db, { tool: 'one', userId: me(res).id, dataset: d, params, summary: { count: matches.length } }, [
       { level: 1, lines: matches },
     ]);
     res.status(201).json(runJson(run));
@@ -521,20 +526,22 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     };
     // Check the data once now, so a bad line is reported here rather than as a broken download.
     for await (const block of datasetBlocks(db, d.id)) for (const _ of findCatch(block, params.lej, params.catch));
-    const run = await insertRun(db, { tool: 'find', dataset: d, params, summary: { lines: d.line_count } });
+    const run = await insertRun(db, { tool: 'find', userId: me(res).id, dataset: d, params, summary: { lines: d.line_count } });
     res.status(201).json(runJson(run));
   });
 
   // ------------------------------------------------------------------ downloads
 
-  const findRun = async (raw: unknown) => {
+  /** A run the signed-in user may see: their own, or any run for an admin. */
+  const findRun = async (raw: unknown, res: Response) => {
     const r = await getRun(db, id(raw));
-    if (!r) throw new HttpError(404, 'That run no longer exists.');
+    // Someone else's run looks the same as a missing one, so its existence isn't revealed.
+    if (!r || (me(res).role !== 'admin' && r.user_id !== me(res).id)) throw new HttpError(404, 'That run no longer exists.');
     return runJson(r);
   };
 
   app.get('/api/runs/:id/download', async (req, res) => {
-    const run = await findRun(req.params.id);
+    const run = await findRun(req.params.id, res);
     if (run.tool === 'one') {
       attachment(res, oneXujFileName(run.params.htf), 'text/csv');
       return res.end(toPairsCsv(await runResults(db, run.id, 1)));
@@ -561,7 +568,7 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
   });
 
   app.get('/api/runs/:id/zip', async (req, res) => {
-    const run = await findRun(req.params.id);
+    const run = await findRun(req.params.id, res);
     if (run.tool !== 'main') throw new HttpError(400, 'Only Lej Generator runs have a .zip.');
     const zip = new JSZip();
     for (const level of matchLevels(run.params.lej.length)) {

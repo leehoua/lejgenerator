@@ -428,6 +428,8 @@ select.status-disabled { color: var(--danger); border-color: var(--danger); font
 .history-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .history-main > span:not(.hint) { font-variant-numeric: tabular-nums; }
 .history-actions { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.history-filter { margin-bottom: 14px; max-width: 18rem; }
+.run-by { font-weight: 700; color: var(--ink); }
 
 /* ----------------------------------------------------- narrow containers */
 @container page (max-width: 760px) {

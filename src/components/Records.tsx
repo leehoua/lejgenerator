@@ -1,7 +1,8 @@
 // Screens for what's stored in SQLite: data files and the history of runs.
 import { useEffect, useState } from 'react';
 import { matchLevels, oneXujFileName, safeFileName } from '../../shared/lej';
-import { api, formatDate, plural, urls, type Run } from '../api';
+import { api, formatDate, plural, urls, type Run, type User } from '../api';
+import { useAuth } from '../auth';
 import { fetchFile } from '../download';
 import { useDatasets } from '../datasets';
 import type { Prefill } from '../prefill';
@@ -113,12 +114,17 @@ function describe(r: Run) {
 
 export function History({ version, onLoad }: { version: number; onLoad: (p: Omit<Prefill, 'key'>) => void }) {
   const { select, datasets } = useDatasets();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [error, setError] = useState('');
+  /** Admins only: whose runs to show ('all' or a user id). */
+  const [show, setShow] = useState<'all' | number>('all');
+  const [accounts, setAccounts] = useState<User[]>([]);
 
   const load = async () => {
     try {
-      setRuns(await api.runs());
+      setRuns(await api.runs(show === 'all' ? undefined : show));
       setError('');
     } catch (e) {
       setError(message(e));
@@ -127,7 +133,15 @@ export function History({ version, onLoad }: { version: number; onLoad: (p: Omit
 
   useEffect(() => {
     load();
-  }, [version]);
+  }, [version, show]);
+
+  useEffect(() => {
+    if (isAdmin) api.users().then(setAccounts, () => {});
+  }, [isAdmin, version]);
+
+  /** Who made a run, for admins looking at everyone's. */
+  const runBy = (r: Run) =>
+    r.user_id === null ? 'from before History was kept per user' : r.run_by ? `by ${r.user_id === user?.id ? 'you' : r.run_by}` : 'by a deleted account';
 
   const remove = async (id: number) => {
     if (!confirm('Delete this run and its saved results?')) return;
@@ -141,10 +155,37 @@ export function History({ version, onLoad }: { version: number; onLoad: (p: Omit
   };
 
   return (
-    <Page title="History" description="Every run, with its inputs and results. Download them again or load the inputs back into the form.">
+    <Page
+      title="History"
+      description={
+        isAdmin
+          ? "Everyone's runs, with their inputs and results. Download them again or load the inputs back into the form."
+          : 'Your runs, with their inputs and results. Only you (and admins) can see them. Download them again or load the inputs back into the form.'
+      }
+    >
       <Section>
+        {isAdmin && (
+          <div className="history-filter">
+            <label className="field">
+              <span className="label">Show</span>
+              <select value={show} onChange={(e) => setShow(e.target.value === 'all' ? 'all' : Number(e.target.value))} aria-label="Show runs by">
+                <option value="all">Everyone's runs</option>
+                {user && <option value={user.id}>Only mine</option>}
+                {accounts
+                  .filter((a) => a.id !== user?.id)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.username}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+        )}
         <Status kind="error">{error}</Status>
-        {runs && runs.length === 0 && <p className="empty">No runs yet. Results from Generate show up here.</p>}
+        {runs && runs.length === 0 && (
+          <p className="empty">{show === 'all' ? 'No runs yet. Results from Generate show up here.' : 'No runs by this account yet.'}</p>
+        )}
         {runs && runs.length > 0 && (
           <ul className="history">
             {runs.map((r) => (
@@ -155,6 +196,11 @@ export function History({ version, onLoad }: { version: number; onLoad: (p: Omit
                   <span className="hint">
                     {formatDate(r.created_at)}, {r.dataset_name}
                     {r.dataset_id === null && ' (deleted)'}
+                    {isAdmin && (
+                      <>
+                        , <span className="run-by">{runBy(r)}</span>
+                      </>
+                    )}
                   </span>
                 </div>
                 <div className="history-actions">

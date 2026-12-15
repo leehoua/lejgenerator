@@ -161,6 +161,59 @@ describe('large data files (several compressed blocks)', () => {
   }, 60_000);
 });
 
+describe('History is per user', () => {
+  it('shows users only their own runs, and admins everyone\'s', async () => {
+    const a = await signIn('/api/auth/signup', 'histA', 'password123');
+    const b = await signIn('/api/auth/signup', 'histB', 'password123');
+    const c = ref.main[0];
+    const runAs = (as: string) =>
+      api('/api/runs/main', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datasetId, lej: c.lej, catches: c.catches, htf: c.htf, prefix: 'H' }) }, as);
+    const runA = (await runAs(a.cookie)).body;
+    const runB = (await runAs(b.cookie)).body;
+    expect(runA.user_id).toBe(a.body.id);
+    expect(runA.run_by).toBe('histA');
+
+    const listA = (await api('/api/runs', {}, a.cookie)).body as { id: number }[];
+    expect(listA.map((r) => r.id)).toEqual([runA.id]);
+    // ?user is ignored for normal users: still only their own
+    expect(((await api(`/api/runs?user=${b.body.id}`, {}, a.cookie)).body as { id: number }[]).map((r) => r.id)).toEqual([runA.id]);
+
+    // Someone else's run can't be downloaded, zipped or deleted, and looks missing
+    expect((await api(`/api/runs/${runB.id}/download?level=2`, {}, a.cookie)).res.status).toBe(404);
+    expect((await api(`/api/runs/${runB.id}/zip`, {}, a.cookie)).res.status).toBe(404);
+    expect((await api(`/api/runs/${runB.id}`, { method: 'DELETE' }, a.cookie)).res.status).toBe(404);
+    expect((await api(`/api/runs/${runA.id}/download?level=2`, {}, a.cookie)).res.status).toBe(200);
+
+    // Admins see both, can filter by user, and can open anyone's run
+    const all = (await api('/api/runs')).body as { id: number; run_by: string }[];
+    expect(all.find((r) => r.id === runA.id)?.run_by).toBe('histA');
+    expect(all.find((r) => r.id === runB.id)?.run_by).toBe('histB');
+    expect(((await api(`/api/runs?user=${b.body.id}`)).body as { id: number }[]).map((r) => r.id)).toEqual([runB.id]);
+    expect((await api(`/api/runs/${runA.id}/download?level=2`)).res.status).toBe(200);
+
+    // A user deletes their own run; after the account is deleted, admins still see its runs
+    expect((await api(`/api/runs/${runA.id}`, { method: 'DELETE' }, a.cookie)).res.status).toBe(204);
+    await api(`/api/users/${b.body.id}`, { method: 'DELETE' });
+    const after = (await api('/api/runs')).body as { id: number; run_by: string | null; user_id: number }[];
+    expect(after.find((r) => r.id === runB.id)).toMatchObject({ user_id: b.body.id, run_by: null });
+    await api(`/api/runs/${runB.id}`, { method: 'DELETE' });
+    await api(`/api/users/${a.body.id}`, { method: 'DELETE' });
+  });
+
+  it('adds the user column to a database made before History was per user', async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lej-')), 'old-runs.db');
+    const old = createClient({ url: `file:${file}` });
+    await old.execute(`CREATE TABLE generate_runs (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, file_id INTEGER,
+      file_name TEXT NOT NULL, params TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+    await old.execute(`INSERT INTO generate_runs (tool, file_name, params, summary) VALUES ('find', 'x.txt', '{}', '{}')`);
+    old.close();
+    const upgraded = await openDb(`file:${file}`);
+    const rows = (await upgraded.execute('SELECT id, user_id FROM generate_runs')).rows;
+    expect(rows.map((r) => r.user_id)).toEqual([null]); // old runs: admins only
+    upgraded.close();
+  });
+});
+
 describe('Generate Lav-Xuj end length', () => {
   it('refuses an end length over 15 when saving and when downloading', async () => {
     const save = await post('/api/datasets/lavxuj', { start: 1, end: 16, name: 'too-long' });

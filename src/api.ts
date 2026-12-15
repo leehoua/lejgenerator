@@ -49,6 +49,10 @@ export interface FindParams {
 
 interface RunBase {
   id: number;
+  /** Who ran it; null for runs saved before History was kept per user. */
+  user_id: number | null;
+  /** Their username, or null if that account was deleted (or user_id is null). */
+  run_by: string | null;
   dataset_id: number | null;
   dataset_name: string;
   created_at: string;
@@ -137,7 +141,8 @@ export const api = {
   updateOut: (id: number, lej: string, date: string) => request<Out>(`/api/outs/${id}`, json('PUT', { lej, date })),
   deleteOut: (id: number) => request<void>(`/api/outs/${id}`, { method: 'DELETE' }),
 
-  runs: () => request<Run[]>('/api/runs'),
+  /** Your own runs. Admins get everyone's, or one user's with `userId`. */
+  runs: (userId?: number) => request<Run[]>(userId === undefined ? '/api/runs' : `/api/runs?user=${userId}`),
   deleteRun: (id: number) => request<void>(`/api/runs/${id}`, { method: 'DELETE' }),
   runMain: (datasetId: number, p: MainParams) => request<Run>('/api/runs/main', json('POST', { datasetId, ...p })),
   runOne: (datasetId: number, p: OneParams) => request<Run>('/api/runs/one', json('POST', { datasetId, ...p })),

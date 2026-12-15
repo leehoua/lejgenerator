@@ -29,7 +29,7 @@ If neither setting is present, the app uses a local file, `data/lej.db`, so it s
 - **Users** can generate, use Find Catch, see History, pick an existing data file, and fill rows from previous outs with the pop-up.
 - **Users can also use their own .txt data file** ("Use my own .txt"). It never leaves their browser: it isn't uploaded or saved, the Lej Generator and Find Catch work it out in the browser (in a background worker, so the page stays responsive), and the results are downloaded straight from the browser and not added to History. The file is gone after logging out, reloading or closing the tab. Admin uploads are still saved on the server for everyone.
 - **Admins** can also use the **Previous outs** page (add, edit, delete), upload and delete data files, use Generate Lav-Xuj, and manage accounts on the **Users** page (each account's **Edit** button, or a double-click on its row, opens a window to change its username, make someone an admin, disable or re-enable it, or set a new password; **Delete** removes it). Only admins can change usernames. A **disabled** account is logged out straight away and can't log in (it sees "This account is disabled" only after typing the right password, so strangers can't tell which accounts exist). Admins can't disable or demote themselves, and the last admin who can log in can't be disabled or deleted. The server enforces this, not just the menu.
-- Data (previous outs, data files, history) is shared by everyone.
+- Previous outs and data files are shared by everyone. History is per user (see below).
 - Passwords are stored as salted scrypt hashes. Sign-ins last 30 days, in an httpOnly cookie.
 
 ## Deploy on Vercel
@@ -85,7 +85,7 @@ This changes how the app works:
 - **Upload a data file once.** After that, pick it from the dropdown in any tool. The selected file stays selected across tabs.
 - **Generate Lav-Xuj** takes an end length of 15 at most; anything higher is refused (on the page and by the server). It can save its output as a data file, up to 10 million lines. It's then ready to use in the other tools. "Download only" makes a file without saving it, for any size.
 - **Khiav 1 Lav Xuj** has been removed from the app. Its results from earlier runs can still be downloaded from History.
-- **History** lists every run. You can download its results again, or use **Load inputs** to fill the tool's form with that run's lej and HTF entries.
+- **History** is per user: each user sees only their own runs, and can download, load or delete only those (someone else's run looks like it doesn't exist). Admins see everyone's runs, marked with who ran each one, and can show one person's runs with the **Show** menu. Runs saved before History was per user have no owner, so only admins see them. You can download a run's results again, or use **Load inputs** to fill the tool's form with that run's lej and HTF entries.
 - **Find Catch** output is as long as the data file, so it isn't stored. Downloading it from History recomputes it, which only works while that data file still exists.
 - **Deleting a data file** keeps the saved results of runs that used it.
 
