@@ -27,6 +27,7 @@ If neither setting is present, the app uses a local file, `data/lej.db`, so it s
 - Everyone logs in. **Sign up** creates a normal **user** account.
 - The first start creates the admin account **`adminuser`** with password **`adminpassword`**. The app shows a banner until that password is changed. Change it straight away (Settings > Password): anyone who knows the default can log in as admin.
 - **Users** can generate, use Find Catch, see History, pick an existing data file, and fill rows from previous outs with the pop-up.
+- **Users can also use their own .txt data file** ("Use my own .txt"). It never leaves their browser: it isn't uploaded or saved, the Lej Generator and Find Catch work it out in the browser (in a background worker, so the page stays responsive), and the results are downloaded straight from the browser and not added to History. The file is gone after logging out, reloading or closing the tab. Admin uploads are still saved on the server for everyone.
 - **Admins** can also use the **Previous outs** page (add, edit, delete), upload and delete data files, use Generate Lav-Xuj, and manage accounts on the **Users** page (make someone an admin, reset a password, delete an account). The server enforces this, not just the menu.
 - Data (previous outs, data files, history) is shared by everyone.
 - Passwords are stored as salted scrypt hashes. Sign-ins last 30 days, in an httpOnly cookie.
@@ -118,7 +119,7 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 - **Clear rows** asks before clearing anything.
 - There's no SET button any more. The page shows what's missing, and Generate turns on once every row is filled. H, T and F are three buttons that show the digits each one would use.
 - Txis Lej and Delete Duplicates update as you type.
-- In Lej Generator, each row's HTF fills in from the 4th, 5th and 6th numbers of the row below it; only the HTF for 2 Xuj Dhau los is typed by hand.
+- In Lej Generator, each row's HTF fills in from the 4th, 5th and 6th numbers of the row above it (rows run 2, 3, 4 … from the top); only the HTF for 2 Xuj Dhau los is typed by hand.
 - **Settings** chooses the appearance (System, Light or Dark) and an accent color (Jade, Ocean, Plum or Amber). The choice is saved in that browser, so each device can have its own.
 
 ## Other changes from the Python version

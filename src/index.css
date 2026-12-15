@@ -133,6 +133,7 @@ h1, h2, p { margin: 0; }
 .data-bar-pick { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; font-weight: 700; font-size: 14px; }
 .data-bar-pick select { flex: 1; min-width: 0; max-width: 520px; font-weight: 400; }
 .data-bar-error { width: 100%; color: var(--danger); font-size: 14px; padding: 0 0 4px; }
+.data-bar-note { width: 100%; margin: 0; color: var(--muted); font-size: 13px; }
 
 /* ------------------------------------------------------------------- pages */
 .page { container: page / inline-size; display: flex; flex-direction: column; gap: 20px; }
@@ -471,6 +472,8 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
   .main { padding: 20px 16px 64px; }
   .section { padding: 18px 16px; }
   .page-head h1 { font-size: 25px; }
+  .data-bar { padding: 10px 12px; }
+  .data-bar-pick { flex: 1 1 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

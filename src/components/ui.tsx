@@ -144,11 +144,12 @@ export function DigitCells({
 
 /** The data file the tools read, chosen once for the whole app. */
 export function DataFileBar() {
-  const { datasets, selectedId, select, upload, loadError } = useDatasets();
+  const { datasets, selectedId, select, upload, removeSessionFile, loadError } = useDatasets();
   const isAdmin = useAuth().user?.role === 'admin';
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  const selected = datasets.find((d) => d.id === selectedId);
   const [error, setError] = useState('');
 
   const onFile = async (file: File | undefined) => {
@@ -174,18 +175,22 @@ export function DataFileBar() {
           {datasets.length === 0 && <option value="">None yet</option>}
           {datasets.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name} ({plural(d.line_count, 'line')})
+              {d.name} ({plural(d.line_count, 'line')}){d.source === 'session' ? ' – this session only' : ''}
             </option>
           ))}
         </select>
       </label>
-      {isAdmin && (
-        <>
-          <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} disabled={busy}>
-            {busy ? `Uploading … ${Math.floor(progress * 100)}%` : 'Upload .txt'}
-          </button>
-          <input ref={input} type="file" accept=".txt,.csv,text/plain" className="visually-hidden" aria-label="Upload data file" onChange={(e) => onFile(e.target.files?.[0])} />
-        </>
+      {selected?.source === 'session' && (
+        <button type="button" className="btn btn-ghost" onClick={() => removeSessionFile(selected.id)} disabled={busy}>
+          Remove
+        </button>
+      )}
+      <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} disabled={busy}>
+        {busy ? (isAdmin ? `Uploading … ${Math.floor(progress * 100)}%` : 'Reading file …') : isAdmin ? 'Upload .txt' : 'Use my own .txt'}
+      </button>
+      <input ref={input} type="file" accept=".txt,.csv,text/plain" className="visually-hidden" aria-label="Upload data file" onChange={(e) => onFile(e.target.files?.[0])} />
+      {!isAdmin && (
+        <p className="data-bar-note">Your own file stays in this browser only. It isn't uploaded or saved, and it's gone when you log out or reload.</p>
       )}
       {(error || loadError) && (
         <p className="data-bar-error" role="alert">
@@ -205,7 +210,7 @@ export function NeedsDataFile() {
     <Status kind="info">
       {isAdmin
         ? 'Upload a data file (.txt of letter combinations) with the button at the top, or make one in Generate Lav-Xuj.'
-        : 'There are no data files yet. Ask an admin to add one.'}
+        : 'There are no data files yet. Use your own .txt of letter combinations with the button at the top, or ask an admin to add one.'}
     </Status>
   );
 }

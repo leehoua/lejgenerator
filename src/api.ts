@@ -4,7 +4,8 @@ import type { HTF } from '../shared/lej';
 export interface Dataset {
   id: number;
   name: string;
-  source: 'upload' | 'lavxuj';
+  /** 'session': a normal user's own file, kept only in this browser tab (never sent to the server). */
+  source: 'upload' | 'lavxuj' | 'session';
   line_count: number;
   created_at: string;
 }

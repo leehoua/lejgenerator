@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { deleteDuplicates, formatOutDate, lavXujLineCount, safeFileName, txisLej, validateLavXuj } from '../../shared/lej';
 import { api, downloadUrl, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
+import { downloadBlob, runLocalFind } from '../localRunner';
 import { usePrefill, type Prefill } from '../prefill';
 import { DigitCells, LETTER_LABELS, NeedsDataFile, OutputBox, Page, Section, Status } from './ui';
 import { OutsDialog } from './OutsDialog';
@@ -10,15 +11,17 @@ import { OutsDialog } from './OutsDialog';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isLej = (v = '') => /^\d{20}$/.test(v);
 
-/** One generated file, saved in History, with its download button. */
-function ResultRow({ title, detail, file, url }: { title: string; detail: string; file: string; url: string }) {
+/** One generated file with its download button. */
+function ResultRow({ title, detail, file, onDownload, saved = true }: { title: string; detail: string; file: string; onDownload: () => void; saved?: boolean }) {
   return (
     <div className="result-card" role="status">
       <div>
         <strong>{title}</strong>
-        <span className="hint">{detail}. Saved to History.</span>
+        <span className="hint">
+          {detail}. {saved ? 'Saved to History.' : 'Made in your browser from your own file, not saved.'}
+        </span>
       </div>
-      <button type="button" className="btn btn-primary" onClick={() => downloadUrl(url)}>
+      <button type="button" className="btn btn-primary" onClick={onDownload}>
         Download {file}
       </button>
     </div>
@@ -68,12 +71,12 @@ function LejField({ label, value, onChange, autoFocus }: { label: string; value:
 // ------------------------------------------------------------------ Find Catch (addToFindCatch.py)
 
 export function FindCatch({ prefill, onRun }: { prefill: Prefill | null; onRun: () => void }) {
-  const { selectedId } = useDatasets();
+  const { selectedId, sessionFile } = useDatasets();
   const [lej, setLej] = useState('');
   const [catchValue, setCatchValue] = useState('');
   const [outName, setOutName] = useState('FindCatch');
   const [error, setError] = useState('');
-  const [run, setRun] = useState<Extract<Run, { tool: 'find' }> | null>(null);
+  const [run, setRun] = useState<{ lines: number; file: string; saved: boolean; download: () => void } | null>(null);
   const [busy, setBusy] = useState(false);
 
   usePrefill(prefill, 'find', (p) => {
@@ -91,8 +94,17 @@ export function FindCatch({ prefill, onRun }: { prefill: Prefill | null; onRun: 
     setRun(null);
     setBusy(true);
     try {
-      setRun((await api.runFind(selectedId, { lej, catch: catchValue, outName })) as Extract<Run, { tool: 'find' }>);
-      onRun();
+      const file = sessionFile(selectedId);
+      if (file) {
+        // The user's own file: worked out in this browser, nothing sent or saved.
+        const name = safeFileName(outName, 'FindCatch', '.txt');
+        const r = await runLocalFind(file, lej, Number(catchValue.trim()));
+        setRun({ lines: r.lines, file: name, saved: false, download: () => downloadBlob(r.file, name) });
+      } else {
+        const r = (await api.runFind(selectedId, { lej, catch: catchValue, outName })) as Extract<Run, { tool: 'find' }>;
+        setRun({ lines: r.summary.lines, file: r.params.outName, saved: true, download: () => downloadUrl(urls.run(r.id)) });
+        onRun();
+      }
     } catch (err) {
       setError(message(err));
     } finally {
@@ -119,7 +131,7 @@ export function FindCatch({ prefill, onRun }: { prefill: Prefill | null; onRun: 
         <button type="button" className="btn btn-primary btn-big" onClick={generate} disabled={!ready || busy}>
           {busy ? 'Generating …' : 'Generate'}
         </button>
-        {run && <ResultRow title="Done" detail={plural(run.summary.lines, 'line')} file={run.params.outName} url={urls.run(run.id)} />}
+        {run && <ResultRow title="Done" detail={plural(run.lines, 'line')} file={run.file} saved={run.saved} onDownload={run.download} />}
       </Section>
     </Page>
   );
