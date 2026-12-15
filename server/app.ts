@@ -314,6 +314,7 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
   });
 
   // --------------------------------------------------------------- previous outs
+  // Everyone signed in can read them (to fill rows); only admins can change them.
 
   const outInput = (body: { lej?: unknown; date?: unknown }) => {
     const lej = stripSpaces(String(body?.lej ?? ''));
@@ -328,26 +329,26 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     res.json(await listOuts(db));
   });
 
-  app.post('/api/outs', async (req, res) => {
+  app.post('/api/outs', adminOnly, async (req, res) => {
     res.status(201).json((await insertOuts(db, [outInput(req.body)]))[0]);
   });
 
   // Many at once, pasted one per line ("12345678912345678900 01/25/2026").
-  app.post('/api/outs/bulk', async (req, res) => {
+  app.post('/api/outs/bulk', adminOnly, async (req, res) => {
     const { outs, errors } = parseOutsText(String(req.body?.text ?? ''));
     if (errors.length) throw new HttpError(400, errors.slice(0, 5).join(' ') + (errors.length > 5 ? ` …and ${errors.length - 5} more.` : ''));
     if (!outs.length) throw new HttpError(400, 'Paste at least one line.');
     res.status(201).json(await insertOuts(db, outs));
   });
 
-  app.put('/api/outs/:id', async (req, res) => {
+  app.put('/api/outs/:id', adminOnly, async (req, res) => {
     const outId = id(req.params.id);
     const { lej, date } = outInput(req.body);
     if (!(await updateOut(db, outId, lej, date))) throw new HttpError(404, 'That previous out no longer exists.');
     res.json(await getOut(db, outId));
   });
 
-  app.delete('/api/outs/:id', async (req, res) => {
+  app.delete('/api/outs/:id', adminOnly, async (req, res) => {
     await deleteOut(db, id(req.params.id));
     res.status(204).end();
   });

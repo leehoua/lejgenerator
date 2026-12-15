@@ -26,8 +26,8 @@ If neither setting is present, the app uses a local file, `data/lej.db`, so it s
 
 - Everyone logs in. **Sign up** creates a normal **user** account.
 - The first start creates the admin account **`adminuser`** with password **`adminpassword`**. The app shows a banner until that password is changed. Change it straight away (Settings > Password): anyone who knows the default can log in as admin.
-- **Users** can generate, use Find Catch, manage Previous outs, see History, and pick an existing data file.
-- **Admins** can also upload and delete data files, use Generate Lav-Xuj, and manage accounts on the **Users** page (make someone an admin, reset a password, delete an account). The server enforces this, not just the menu.
+- **Users** can generate, use Find Catch, see History, pick an existing data file, and fill rows from previous outs with the pop-up.
+- **Admins** can also use the **Previous outs** page (add, edit, delete), upload and delete data files, use Generate Lav-Xuj, and manage accounts on the **Users** page (make someone an admin, reset a password, delete an account). The server enforces this, not just the menu.
 - Data (previous outs, data files, history) is shared by everyone.
 - Passwords are stored as salted scrypt hashes. Sign-ins last 30 days, in an httpOnly cookie.
 

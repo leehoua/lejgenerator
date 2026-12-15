@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatOutDate } from '../../shared/lej';
 import type { Out } from '../api';
+import { useAuth } from '../auth';
 import { useOuts } from '../outs';
 import { applyOutsFilter, DEFAULT_OUTS_FILTER } from '../outsFilter';
 import { OutsFilterBar } from './OutsFilterBar';
@@ -21,6 +22,7 @@ export function OutsDialog({
   usedIn?: (out: Out) => string | null;
 }) {
   const { outs } = useOuts();
+  const isAdmin = useAuth().user?.role === 'admin';
   const ref = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
   // Kept between openings, so a chosen sort or date range stays while filling several rows.
@@ -64,7 +66,9 @@ export function OutsDialog({
       </div>
 
       {outs.length === 0 ? (
-        <p className="empty modal-empty">No previous outs saved yet. Add them on the Previous outs page, then come back here.</p>
+        <p className="empty modal-empty">
+          {isAdmin ? 'No previous outs saved yet. Add them on the Previous outs page, then come back here.' : 'No previous outs saved yet. Ask an admin to add them.'}
+        </p>
       ) : (
         <>
           <input

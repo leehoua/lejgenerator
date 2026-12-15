@@ -26,7 +26,7 @@ const NAV: { group: string; items: { id: PageId; label: string; admin?: boolean 
   {
     group: 'Saved data',
     items: [
-      { id: 'outs', label: 'Previous outs' },
+      { id: 'outs', label: 'Previous outs', admin: true },
       { id: 'data', label: 'Data files', admin: true },
       { id: 'history', label: 'History' },
     ],
@@ -68,7 +68,6 @@ function Shell() {
   const pages: Partial<Record<PageId, ReactNode>> = {
     main: <LejGenerator prefill={prefill} onRun={bumpHistory} />,
     find: <FindCatch prefill={prefill} onRun={bumpHistory} />,
-    outs: <PreviousOuts />,
     history: (
       <History
         version={historyVersion}
@@ -81,7 +80,7 @@ function Shell() {
     txis: <TxisLej />,
     dedupe: <DeleteDuplicates />,
     settings: <Settings />,
-    ...(isAdmin ? { data: <DataFiles />, lavxuj: <GenerateLavXuj />, users: <Users /> } : {}),
+    ...(isAdmin ? { outs: <PreviousOuts />, data: <DataFiles />, lavxuj: <GenerateLavXuj />, users: <Users /> } : {}),
   };
   const current = allowed.has(page) ? page : 'main';
 

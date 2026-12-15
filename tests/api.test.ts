@@ -171,6 +171,14 @@ describe('accounts and roles', () => {
     expect((await api(`/api/datasets/${datasetId}`, { method: 'DELETE' }, user)).res.status).toBe(403);
     expect((await api('/api/lavxuj/download?start=1&end=1', {}, user)).res.status).toBe(403);
     expect((await api('/api/users', {}, user)).res.status).toBe(403);
+    // Previous outs: users can read them to fill rows, but not change them.
+    expect((await api('/api/outs', {}, user)).res.status).toBe(200);
+    const json = { 'Content-Type': 'application/json' };
+    const newOut = JSON.stringify({ lej: '1'.repeat(20), date: '01/25/2026' });
+    expect((await api('/api/outs', { method: 'POST', headers: json, body: newOut }, user)).res.status).toBe(403);
+    expect((await api('/api/outs/bulk', { method: 'POST', headers: json, body: JSON.stringify({ text: '11111111111111111111 01/25/2026' }) }, user)).res.status).toBe(403);
+    expect((await api('/api/outs/1', { method: 'PUT', headers: json, body: newOut }, user)).res.status).toBe(403);
+    expect((await api('/api/outs/1', { method: 'DELETE' }, user)).res.status).toBe(403);
     const c = ref.main[0];
     const run = await api('/api/runs/main', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
