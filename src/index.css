@@ -268,12 +268,14 @@ dialog.modal::backdrop { background: rgb(15 23 36 / .55); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn-primary { background: var(--jade); color: var(--jade-ink); }
 .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--jade) 86%, black); }
-.btn-secondary { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+.btn-secondary { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 55%, var(--line-strong)); color: var(--ink); }
 .btn-secondary:hover:not(:disabled) { border-color: var(--jade); color: var(--jade); }
-.btn-ghost { background: transparent; color: var(--jade); }
+.btn-ghost { background: var(--surface); color: var(--jade); border-color: var(--jade); }
 .btn-ghost:hover:not(:disabled) { background: var(--jade-soft); }
-.btn-danger { background: transparent; color: var(--danger); }
+.btn-danger { background: var(--surface); color: var(--danger); border-color: var(--danger); }
 .btn-danger:hover { background: var(--danger-soft); }
+/* The − and + inside the rows stepper already sit in an outlined box. */
+.stepper .btn-ghost { border-color: transparent; background: transparent; }
 .btn-sm { padding: 5px 10px; font-size: 14px; }
 .btn-icon { width: 32px; height: 32px; padding: 0; font-size: 20px; }
 .btn-big { padding: 14px 20px; font-size: 17px; }
