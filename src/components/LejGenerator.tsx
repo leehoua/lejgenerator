@@ -2,13 +2,14 @@
 // letters, rows can be filled from Previous outs, and inputs are checked as you type
 // (no SET step). With a saved data file the calculation runs on the server and is saved
 // to History; with a session file it runs in the browser and nothing is saved.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { DEFAULT_ROWS, MAX_ROWS, MIN_ROWS, formatOutDate, matchLevels, rowNumbers, safeFileName, stripSpaces, validateMainInput, type HTF } from '../../shared/lej';
-import { api, downloadUrl, plural, urls, type Run } from '../api';
+import { api, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
-import { downloadBlob, runLocalMain } from '../localRunner';
+import { fetchFile, type FileResult } from '../download';
+import { runLocalMain } from '../localRunner';
 import { usePrefill, type Prefill } from '../prefill';
-import { DigitCells, HTF_LABELS, HtfPicker, LETTER_LABELS, NeedsDataFile, Page, Section, Status } from './ui';
+import { DigitCells, DownloadButton, HTF_LABELS, HtfPicker, LETTER_LABELS, NeedsDataFile, Page, Section, Status } from './ui';
 import { OutsDialog } from './OutsDialog';
 
 /** Entries keyed by row number (2 = "2 Xuj Dhau los"), so changing the row count keeps what was typed. */
@@ -17,34 +18,36 @@ type MainRun = Extract<Run, { tool: 'main' }>;
 
 /** Results of one Generate, from the server (saved) or the browser (session file, not saved). */
 interface Results {
+  /** Changes with every Generate, so download buttons start fresh. */
+  key: string;
   counts: Record<number, number>;
   prefix: string;
   htf: HTF;
   rows: number;
   datasetName: string;
   saved: boolean;
-  download: (level: number) => void;
-  /** Undefined while a browser-made .zip is still being put together. */
-  downloadZip?: () => void;
+  file: (level: number, onProgress: (done: number) => void) => Promise<FileResult>;
+  zip: (onProgress: (done: number) => void) => Promise<FileResult>;
 }
 
 const fromServer = (run: MainRun): Results => ({
+  key: `run-${run.id}`,
   counts: run.summary.counts,
   prefix: run.params.prefix,
   htf: run.params.htf,
   rows: run.params.lej.length,
   datasetName: run.dataset_name,
   saved: true,
-  download: (l) => downloadUrl(urls.run(run.id, l)),
-  downloadZip: () => downloadUrl(urls.zip(run.id)),
+  file: (l, onProgress) => fetchFile(urls.run(run.id, l), `${run.params.prefix}_Match_${l}.csv`, onProgress),
+  zip: (onProgress) => fetchFile(urls.zip(run.id), `${run.params.prefix}_Matches.zip`, onProgress),
 });
 
-/** The browser's .zip of every Match file, built ahead so the click can save it straight away. */
-async function makeZip(prefix: string, files: Record<number, Blob>) {
+/** A .zip of every Match file, made in the browser (for session files). */
+async function makeZip(prefix: string, files: Record<number, Blob>): Promise<FileResult> {
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   for (const [level, blob] of Object.entries(files)) zip.file(`${prefix}_Match_${level}.csv`, blob);
-  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  return { blob: await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }), name: `${prefix}_Matches.zip` };
 }
 
 const isLej = (v = '') => /^\d{20}$/.test(v);
@@ -68,20 +71,6 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [run, setRun] = useState<Results | null>(null);
-  /** Files from a browser run, waiting for their .zip to be built. */
-  const [pendingZip, setPendingZip] = useState<{ prefix: string; files: Record<number, Blob> } | null>(null);
-
-  useEffect(() => {
-    if (!pendingZip) return;
-    let current = true;
-    makeZip(pendingZip.prefix, pendingZip.files).then(
-      (zip) => current && setRun((r) => r && { ...r, downloadZip: () => downloadBlob(zip, `${pendingZip.prefix}_Matches.zip`) }),
-      () => {},
-    );
-    return () => {
-      current = false;
-    };
-  }, [pendingZip]);
 
   const rows = rowNumbers(rowCount);
   /** On screen the rows run 2, 3, 4 … from the top; the calculation still takes them highest first. */
@@ -163,7 +152,6 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
     setBusy(true);
     setError('');
     try {
-      setPendingZip(null);
       const file = sessionFile(selectedId);
       if (file) {
         // The user's own file: worked out in this browser, nothing sent or saved.
@@ -173,15 +161,16 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
         const name = safeFileName(prefix, 'Lej');
         const { counts, files } = await runLocalMain(file, input);
         setRun({
+          key: `local-${Date.now()}`,
           counts,
           prefix: name,
           htf,
           rows: input.lej.length,
           datasetName: file.name,
           saved: false,
-          download: (l) => downloadBlob(files[l], `${name}_Match_${l}.csv`),
+          file: async (l) => ({ blob: files[l], name: `${name}_Match_${l}.csv` }),
+          zip: () => makeZip(name, files),
         });
-        setPendingZip({ prefix: name, files });
       } else {
         setRun(fromServer((await api.runMain(selectedId, { lej: lejList, catches: catchList, htf, prefix })) as MainRun));
         onRun();
@@ -301,9 +290,9 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
           title="Results"
           hint={`${run.saved ? 'Saved to History' : 'Made in your browser from your own file, not saved'}. ${run.htf} digits, ${run.rows} rows, ${run.datasetName}.`}
           actions={
-            <button type="button" className="btn btn-secondary" onClick={() => run.downloadZip?.()} disabled={!run.downloadZip}>
-              {run.downloadZip ? 'Download all (.zip)' : 'Preparing .zip …'}
-            </button>
+            <DownloadButton key={`${run.key}-zip`} className="btn btn-secondary" get={run.zip}>
+              Download all (.zip)
+            </DownloadButton>
           }
         >
           <ol className="ladder">
@@ -314,9 +303,9 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
                   <span style={{ width: `${(run.counts[l] / maxCount) * 100}%` }} />
                 </span>
                 <span className="ladder-count">{plural(run.counts[l], 'pair')}</span>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => run.download(l)}>
+                <DownloadButton key={`${run.key}-${l}`} get={(onProgress) => run.file(l, onProgress)}>
                   {run.prefix}_Match_{l}.csv
-                </button>
+                </DownloadButton>
               </li>
             ))}
           </ol>

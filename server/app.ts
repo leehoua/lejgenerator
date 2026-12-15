@@ -27,6 +27,7 @@ import {
 } from '../shared/lej.js';
 import {
   datasetBlocks,
+  countDatasetBlocks,
   deleteDataFile,
   deleteOut,
   deleteRun,
@@ -105,6 +106,22 @@ async function streamLines(res: Response, blocks: Iterable<Iterable<string>> | A
     }
   }
   res.end(buf);
+}
+
+/**
+ * Large downloads come in parts. Vercel refuses to send more than 4.5 MB from one request,
+ * so with ?part=N the browser gets one part of the file (a few stored blocks, about 2 MB of
+ * text) and the X-Part-Count header says how many parts to ask for. Without ?part the whole
+ * file is sent at once, which is fine when running locally.
+ */
+const BLOCKS_PER_PART = 4;
+
+function partOf(req: Request, blockCount: number) {
+  if (req.query.part === undefined) return null;
+  const count = Math.max(1, Math.ceil(blockCount / BLOCKS_PER_PART));
+  const part = Number(req.query.part);
+  if (!Number.isInteger(part) || part < 0 || part >= count) throw new HttpError(400, `part must be 0 to ${count - 1}.`);
+  return { count, from: part * BLOCKS_PER_PART };
 }
 
 /** Wrap a plain line generator as blocks, for streamLines. */
@@ -342,8 +359,10 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
 
   app.get('/api/datasets/:id/download', async (req, res) => {
     const d = await dataset(req.params.id);
+    const part = partOf(req, await countDatasetBlocks(db, d.id));
     attachment(res, safeFileName(d.name, 'data', '.txt'), 'text/plain');
-    await streamLines(res, datasetBlocks(db, d.id), '\n');
+    if (part) res.setHeader('X-Part-Count', String(part.count));
+    await streamLines(res, part ? datasetBlocks(db, d.id, part.from, BLOCKS_PER_PART) : datasetBlocks(db, d.id), '\n');
   });
 
   app.delete('/api/datasets/:id', adminOnly, async (req, res) => {
@@ -496,12 +515,15 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     }
     if (run.tool === 'find') {
       if (run.dataset_id === null) throw new HttpError(410, 'The data file for this run was deleted.');
-      attachment(res, run.params.outName, 'text/plain');
       const fileId = run.dataset_id;
+      const part = partOf(req, await countDatasetBlocks(db, fileId));
+      attachment(res, run.params.outName, 'text/plain');
+      if (part) res.setHeader('X-Part-Count', String(part.count));
       return streamLines(
         res,
         (async function* () {
-          for await (const block of datasetBlocks(db, fileId)) yield findCatch(block, run.params.lej, run.params.catch);
+          const blocks = part ? datasetBlocks(db, fileId, part.from, BLOCKS_PER_PART) : datasetBlocks(db, fileId);
+          for await (const block of blocks) yield findCatch(block, run.params.lej, run.params.catch);
         })(),
       );
     }

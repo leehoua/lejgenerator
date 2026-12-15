@@ -1,18 +1,19 @@
 // The tool windows from the original app's bottom button row, redesigned.
 import { useState } from 'react';
 import { deleteDuplicates, formatOutDate, lavXujLineCount, safeFileName, txisLej, validateLavXuj } from '../../shared/lej';
-import { api, downloadUrl, plural, urls, type Run } from '../api';
+import { api, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
-import { downloadBlob, runLocalFind } from '../localRunner';
+import { fetchFile, type FileResult } from '../download';
+import { makeLavXujFile, runLocalFind } from '../localRunner';
 import { usePrefill, type Prefill } from '../prefill';
-import { DigitCells, LETTER_LABELS, NeedsDataFile, OutputBox, Page, Section, Status } from './ui';
+import { DigitCells, DownloadButton, LETTER_LABELS, NeedsDataFile, OutputBox, Page, Section, Status } from './ui';
 import { OutsDialog } from './OutsDialog';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isLej = (v = '') => /^\d{20}$/.test(v);
 
 /** One generated file with its download button. */
-function ResultRow({ title, detail, file, onDownload, saved = true }: { title: string; detail: string; file: string; onDownload: () => void; saved?: boolean }) {
+function ResultRow({ title, detail, file, get, saved = true }: { title: string; detail: string; file: string; get: (onProgress: (done: number) => void) => Promise<FileResult>; saved?: boolean }) {
   return (
     <div className="result-card" role="status">
       <div>
@@ -21,9 +22,9 @@ function ResultRow({ title, detail, file, onDownload, saved = true }: { title: s
           {detail}. {saved ? 'Saved to History.' : 'Made in your browser from your own file, not saved.'}
         </span>
       </div>
-      <button type="button" className="btn btn-primary" onClick={onDownload}>
+      <DownloadButton className="btn btn-primary" get={get}>
         Download {file}
-      </button>
+      </DownloadButton>
     </div>
   );
 }
@@ -76,7 +77,7 @@ export function FindCatch({ prefill, onRun }: { prefill: Prefill | null; onRun: 
   const [catchValue, setCatchValue] = useState('');
   const [outName, setOutName] = useState('FindCatch');
   const [error, setError] = useState('');
-  const [run, setRun] = useState<{ lines: number; file: string; saved: boolean; download: () => void } | null>(null);
+  const [run, setRun] = useState<{ key: string; lines: number; file: string; saved: boolean; get: (onProgress: (done: number) => void) => Promise<FileResult> } | null>(null);
   const [busy, setBusy] = useState(false);
 
   usePrefill(prefill, 'find', (p) => {
@@ -99,10 +100,10 @@ export function FindCatch({ prefill, onRun }: { prefill: Prefill | null; onRun: 
         // The user's own file: worked out in this browser, nothing sent or saved.
         const name = safeFileName(outName, 'FindCatch', '.txt');
         const r = await runLocalFind(file, lej, Number(catchValue.trim()));
-        setRun({ lines: r.lines, file: name, saved: false, download: () => downloadBlob(r.file, name) });
+        setRun({ key: `local-${Date.now()}`, lines: r.lines, file: name, saved: false, get: async () => ({ blob: r.file, name }) });
       } else {
         const r = (await api.runFind(selectedId, { lej, catch: catchValue, outName })) as Extract<Run, { tool: 'find' }>;
-        setRun({ lines: r.summary.lines, file: r.params.outName, saved: true, download: () => downloadUrl(urls.run(r.id)) });
+        setRun({ key: `run-${r.id}`, lines: r.summary.lines, file: r.params.outName, saved: true, get: (onProgress) => fetchFile(urls.run(r.id), r.params.outName, onProgress) });
         onRun();
       }
     } catch (err) {
@@ -131,7 +132,7 @@ export function FindCatch({ prefill, onRun }: { prefill: Prefill | null; onRun: 
         <button type="button" className="btn btn-primary btn-big" onClick={generate} disabled={!ready || busy}>
           {busy ? 'Generating …' : 'Generate'}
         </button>
-        {run && <ResultRow title="Done" detail={plural(run.lines, 'line')} file={run.file} saved={run.saved} onDownload={run.download} />}
+        {run && <ResultRow key={run.key} title="Done" detail={plural(run.lines, 'line')} file={run.file} saved={run.saved} get={run.get} />}
       </Section>
     </Page>
   );
@@ -207,9 +208,14 @@ export function GenerateLavXuj() {
           <button type="button" className="btn btn-primary btn-big grow" onClick={save} disabled={!valid || busy || tooBig || nameTaken}>
             {busy ? 'Generating …' : 'Save as data file'}
           </button>
-          <button type="button" className="btn btn-secondary btn-big" onClick={() => downloadUrl(urls.lavXuj(s, e, outName))} disabled={!valid || busy}>
+          <DownloadButton
+            key={`${start}-${end}-${outName}`}
+            className="btn btn-secondary btn-big"
+            disabled={!valid || busy}
+            get={async (onProgress) => ({ blob: await makeLavXujFile(s, e, onProgress), name: safeFileName(outName, 'comboPairsData_Letters', '.txt') })}
+          >
             Download only
-          </button>
+          </DownloadButton>
         </div>
       </Section>
     </Page>

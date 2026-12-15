@@ -1,10 +1,11 @@
 // Screens for what's stored in SQLite: data files and the history of runs.
 import { useEffect, useState } from 'react';
-import { matchLevels } from '../../shared/lej';
-import { api, downloadUrl, formatDate, plural, urls, type Run } from '../api';
+import { matchLevels, oneXujFileName, safeFileName } from '../../shared/lej';
+import { api, formatDate, plural, urls, type Run } from '../api';
+import { fetchFile } from '../download';
 import { useDatasets } from '../datasets';
 import type { Prefill } from '../prefill';
-import { Page, Section, Status } from './ui';
+import { DownloadButton, Page, Section, Status } from './ui';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -81,9 +82,9 @@ export function DataFiles() {
                           Use
                         </button>
                       )}
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadUrl(urls.dataset(d.id))}>
+                      <DownloadButton get={(onProgress) => fetchFile(urls.dataset(d.id), safeFileName(d.name, 'data', '.txt'), onProgress)}>
                         Download
-                      </button>
+                      </DownloadButton>
                       <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(d.id, d.name)}>
                         Delete
                       </button>
@@ -160,24 +161,20 @@ export function History({ version, onLoad }: { version: number; onLoad: (p: Omit
                   {r.tool === 'main' ? (
                     <>
                       {matchLevels(r.params.lej.length).map((l) => (
-                        <button key={l} type="button" className="btn btn-ghost btn-sm" title={`${r.params.prefix}_Match_${l}.csv`} onClick={() => downloadUrl(urls.run(r.id, l))}>
+                        <DownloadButton key={l} title={`${r.params.prefix}_Match_${l}.csv`} get={(onProgress) => fetchFile(urls.run(r.id, l), `${r.params.prefix}_Match_${l}.csv`, onProgress)}>
                           Match {l}
-                        </button>
+                        </DownloadButton>
                       ))}
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadUrl(urls.zip(r.id))}>
-                        .zip
-                      </button>
+                      <DownloadButton get={(onProgress) => fetchFile(urls.zip(r.id), `${r.params.prefix}_Matches.zip`, onProgress)}>.zip</DownloadButton>
                     </>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
+                    <DownloadButton
                       disabled={r.tool === 'find' && r.dataset_id === null}
                       title={r.tool === 'find' && r.dataset_id === null ? 'The data file was deleted' : undefined}
-                      onClick={() => downloadUrl(urls.run(r.id))}
+                      get={(onProgress) => fetchFile(urls.run(r.id), r.tool === 'find' ? r.params.outName : oneXujFileName(r.params.htf), onProgress)}
                     >
                       Download
-                    </button>
+                    </DownloadButton>
                   )}
                   {r.tool !== 'one' && (
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadInputs(r)}>

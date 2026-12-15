@@ -39,6 +39,7 @@ If neither setting is present, the app uses a local file, `data/lej.db`, so it s
 - To check a deployment, open `https://<your-app>.vercel.app/api/health`. It shows `"ok": true` and the Turso host when connected. Otherwise it says which setting is missing or what went wrong.
 - On Vercel the app never falls back to a local file: without the Turso settings, it reports the problem instead of silently losing data.
 - Vercel refuses any single request over 4.5 MB (error 413). Data file uploads get around this: the browser sends the file in pieces of up to 3 MB, each ending on a whole line, and the server adds each piece to the file. The file stays hidden until the last piece arrives, and a failed upload is removed. So data files of any size upload the same way on Vercel and locally.
+- Vercel also sends at most 4.5 MB back from one request. So the app never opens a download link directly: it fetches the file (data files and Find Catch results in parts of about 2 MB, using `?part=N` and the `X-Part-Count` header), joins it in the browser and saves it under its real name. If something goes wrong, the message shows next to the button. Generate Lav-Xuj's **Download only** is made entirely in the browser. When preparing a big file takes more than a few seconds, the button turns into **Save …**, because browsers only allow saving straight after a click.
 - `vite.config.ts` sets `base` to `/react-vite-deploy` unless `VITE_BASE_PATH` is set. `vercel.json` maps that path back to the site root, so the app opens at both `/` and `/react-vite-deploy/`.
 
 ## Run it

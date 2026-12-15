@@ -124,6 +124,10 @@ h1, h2, p { margin: 0; }
 
 .main { padding: 28px 40px 80px; min-width: 0; max-width: 1120px; width: 100%; overflow-x: clip; }
 
+/* ---------------------------------------------------------------- downloads */
+.download { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+.download-error { flex-basis: 100%; color: var(--danger); font-size: 13px; font-weight: 400; white-space: normal; }
+
 /* ------------------------------------------------------------- data file bar */
 .data-bar {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -311,6 +315,7 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
 .muted { color: var(--muted); white-space: nowrap; }
 .actions { white-space: nowrap; text-align: right; }
 .actions .btn + .btn { margin-left: 4px; }
+.actions .btn + .download, .actions .download + .btn, .actions .download + .download { margin-left: 4px; }
 .tag { margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--jade); background: var(--jade-soft); padding: 2px 8px; border-radius: 999px; }
 .empty { color: var(--muted); padding: 28px; text-align: center; background: var(--cell); border-radius: var(--radius); }
 

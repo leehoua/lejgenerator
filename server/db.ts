@@ -213,13 +213,19 @@ export async function deleteDataFile(db: DB, id: number) {
   );
 }
 
+/** How many stored blocks a data file has. */
+export async function countDatasetBlocks(db: DB, id: number) {
+  const n = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM data_file_blocks WHERE file_id = ?', args: [id] });
+  return Number(n.rows[0].n);
+}
+
 /**
  * A data file's lines in file order, one block at a time, so large files never have to
  * be in memory all at once. Each yielded array is one block of lines.
  */
-export async function* datasetBlocks(db: DB, id: number): AsyncGenerator<string[]> {
-  const n = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM data_file_blocks WHERE file_id = ?', args: [id] });
-  for (let b = 0; b < Number(n.rows[0].n); b++) {
+export async function* datasetBlocks(db: DB, id: number, from = 0, count = Infinity): AsyncGenerator<string[]> {
+  const total = await countDatasetBlocks(db, id);
+  for (let b = from; b < Math.min(total, from + count); b++) {
     const r = await db.execute({ sql: 'SELECT content FROM data_file_blocks WHERE file_id = ? AND block_no = ?', args: [id, b] });
     if (r.rows[0]) yield unpack(r.rows[0].content);
   }

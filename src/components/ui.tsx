@@ -3,6 +3,7 @@ import { LETTERS } from '../../shared/lej';
 import { plural } from '../api';
 import { useDatasets } from '../datasets';
 import { useAuth } from '../auth';
+import { downloadBlob, type FileResult } from '../download';
 
 export function Page({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -263,5 +264,70 @@ export function OutputBox({ label, value, rows = 10 }: { label: string; value: s
       </div>
       <textarea className="text output" value={value} readOnly rows={rows} aria-label={label} />
     </div>
+  );
+}
+
+/**
+ * A download button. It prepares the file first (fetching it in parts, or building it in the
+ * browser), showing progress, then saves it. Browsers only let a page save a file straight
+ * after a click, so if preparing takes a while the button turns into "Save …" for a second click.
+ */
+export function DownloadButton({
+  get,
+  children,
+  className = 'btn btn-ghost btn-sm',
+  disabled,
+  title,
+}: {
+  get: (onProgress: (done: number) => void) => Promise<FileResult>;
+  children: ReactNode;
+  className?: string;
+  disabled?: boolean;
+  title?: string;
+}) {
+  const [state, setState] = useState<{ step: 'idle' } | { step: 'busy'; done: number } | { step: 'ready'; file: FileResult } | { step: 'error'; message: string }>({
+    step: 'idle',
+  });
+
+  const start = async () => {
+    setState({ step: 'busy', done: 0 });
+    try {
+      const file = await get((done) => setState({ step: 'busy', done }));
+      if (navigator.userActivation?.isActive ?? false) {
+        downloadBlob(file.blob, file.name);
+        setState({ step: 'idle' });
+      } else {
+        setState({ step: 'ready', file });
+      }
+    } catch (e) {
+      setState({ step: 'error', message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  if (state.step === 'ready') {
+    return (
+      <button
+        type="button"
+        className={className.replace(/btn-(ghost|secondary)/, 'btn-primary')}
+        onClick={() => {
+          downloadBlob(state.file.blob, state.file.name);
+          setState({ step: 'idle' });
+        }}
+      >
+        Save {state.file.name}
+      </button>
+    );
+  }
+  return (
+    <span className="download">
+      <button type="button" className={className} onClick={start} disabled={disabled || state.step === 'busy'} title={title}>
+        {state.step === 'busy' ? `Preparing … ${Math.floor(state.done * 100)}%` : children}
+      </button>
+      {state.step === 'error' && (
+        <span className="download-error" role="alert">
+          {state.message}
+        </span>
+      )}
+    </span>
   );
 }

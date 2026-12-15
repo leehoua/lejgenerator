@@ -129,6 +129,14 @@ describe('large data files (several compressed blocks)', () => {
     expect(up.body.line_count).toBe(lines.length);
     expect(await countRows('SELECT COUNT(*) AS n FROM data_file_blocks WHERE file_id = ?', up.body.id)).toBeGreaterThan(1);
     expect((await api(`/api/datasets/${up.body.id}/download`)).body).toBe(text);
+    // In parts, as the browser downloads it (Vercel sends at most 4.5 MB per request)
+    const first = await api(`/api/datasets/${up.body.id}/download?part=0`);
+    const parts = Number(first.res.headers.get('x-part-count'));
+    expect(parts).toBeGreaterThan(0);
+    let joined = first.body as string;
+    for (let i = 1; i < parts; i++) joined += (await api(`/api/datasets/${up.body.id}/download?part=${i}`)).body;
+    expect(joined).toBe(text);
+    expect((await api(`/api/datasets/${up.body.id}/download?part=${parts}`)).res.status).toBe(400);
 
     const c = ref.main[2];
     const expected = generateMatches(lines, { lej: c.lej, catches: c.catches, htf: c.htf as HTF });
@@ -138,8 +146,29 @@ describe('large data files (several compressed blocks)', () => {
     }
     const f = await post('/api/runs/find', { datasetId: up.body.id, lej: c.lej[0], catch: '4', outName: 'big' });
     expect((await api(`/api/runs/${f.body.id}/download`)).body).toBe([...findCatch(lines, c.lej[0], 4)].join(''));
+    const fParts = Number((await api(`/api/runs/${f.body.id}/download?part=0`)).res.headers.get('x-part-count'));
+    let fJoined = '';
+    for (let i = 0; i < fParts; i++) fJoined += (await api(`/api/runs/${f.body.id}/download?part=${i}`)).body;
+    expect(fJoined).toBe([...findCatch(lines, c.lej[0], 4)].join(''));
 
     for (const r of [run, f.body]) await api(`/api/runs/${r.id}`, { method: 'DELETE' });
+    await api(`/api/datasets/${up.body.id}`, { method: 'DELETE' });
+  }, 60_000);
+});
+
+describe('downloading a large data file in parts', () => {
+  it('splits a 6 MB file into parts under Vercel\'s 4.5 MB limit that join back exactly', async () => {
+    const text = [...lavXuj(6, 7)].join('\n') + '\n'; // about 6.4 MB
+    const up = await uploadText('six-mb.txt', text);
+    const first = await api(`/api/datasets/${up.body.id}/download?part=0`);
+    const parts = Number(first.res.headers.get('x-part-count'));
+    expect(parts).toBeGreaterThan(1);
+    const bodies = [first.body as string];
+    for (let i = 1; i < parts; i++) bodies.push((await api(`/api/datasets/${up.body.id}/download?part=${i}`)).body);
+    for (const b of bodies) expect(Buffer.byteLength(b)).toBeLessThan(4.5e6);
+    expect(bodies.join('')).toBe(text);
+    expect(first.res.headers.get('content-disposition')).toContain('six-mb.txt');
+    expect(first.res.headers.get('content-type')).toContain('text/plain');
     await api(`/api/datasets/${up.body.id}`, { method: 'DELETE' });
   }, 60_000);
 });

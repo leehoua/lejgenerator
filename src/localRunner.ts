@@ -2,10 +2,11 @@
 import type { MainInput } from '../shared/lej';
 import type { WorkerRequest } from './localRun.worker';
 
-function ask<T>(msg: WorkerRequest): Promise<T> {
+function ask<T>(msg: WorkerRequest, onProgress?: (done: number) => void): Promise<T> {
   const worker = new Worker(new URL('./localRun.worker.ts', import.meta.url), { type: 'module' });
   return new Promise<T>((resolve, reject) => {
     worker.onmessage = (e) => {
+      if (typeof e.data?.progress === 'number') return onProgress?.(e.data.progress);
       worker.terminate();
       if (e.data?.error) reject(new Error(e.data.error));
       else resolve(e.data as T);
@@ -26,14 +27,6 @@ export const runLocalMain = (file: File, input: MainInput) =>
 export const runLocalFind = (file: File, lej: string, catchValue: number) =>
   ask<{ lines: number; file: Blob }>({ type: 'find', file, lej, catchValue });
 
-/** Save a file made in the browser. Call it from a click, so the browser allows the download. */
-export function downloadBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
+/** Generate Lav-Xuj's file in the browser, for "Download only". */
+export const makeLavXujFile = (start: number, end: number, onProgress?: (done: number) => void) =>
+  ask<{ file: Blob }>({ type: 'lavxuj', start, end }, onProgress).then((r) => r.file);

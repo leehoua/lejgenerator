@@ -146,19 +146,7 @@ export const urls = {
   dataset: (id: number) => `/api/datasets/${id}/download`,
   run: (id: number, level?: number) => `/api/runs/${id}/download${level ? `?level=${level}` : ''}`,
   zip: (id: number) => `/api/runs/${id}/zip`,
-  lavXuj: (start: number, end: number, name: string) =>
-    `/api/lavxuj/download?${new URLSearchParams({ start: String(start), end: String(end), name })}`,
 };
-
-/** Start a download from a server URL (the server sets the file name). */
-export function downloadUrl(url: string) {
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = '';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
 
 /** SQLite stores UTC "YYYY-MM-DD HH:MM:SS"; show it in local time. */
 export const formatDate = (s: string) =>
