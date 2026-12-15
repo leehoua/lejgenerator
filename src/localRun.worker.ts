@@ -1,6 +1,6 @@
 // Background worker for session-only data files, so a large file doesn't freeze the page.
 // The file is read here, in the browser; it is never sent to the server.
-import type { MainInput } from '../shared/lej';
+import { validateLavXuj, type MainInput } from '../shared/lej';
 import { findCatchParts, lavXujParts, mainCsv, textLines } from './localRun';
 
 export type WorkerRequest =
@@ -14,6 +14,8 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
   try {
     if (msg.type === 'lavxuj') {
       // Made from scratch here, so nothing is downloaded from the server.
+      const invalid = validateLavXuj(msg.start, msg.end);
+      if (invalid) throw new Error(invalid);
       const parts = lavXujParts(msg.start, msg.end, (progress) => self.postMessage({ progress }));
       self.postMessage({ file: new Blob(parts, { type: 'text/plain' }) });
       return;

@@ -1,6 +1,7 @@
 // The tool windows from the original app's bottom button row, redesigned.
 import { useMemo, useRef, useState } from "react";
 import {
+  MAX_LAVXUJ_END,
   deleteDuplicates,
   formatOutDate,
   generatePercentage,
@@ -274,6 +275,7 @@ export function GenerateLavXuj() {
     /^\d+$/.test(start) &&
     /^\d+$/.test(end) &&
     validateLavXuj(start, end) === null;
+  const endTooLong = /^\d+$/.test(end) && Number(end) > MAX_LAVXUJ_END;
   const s = Number(start);
   const e = Number(end);
   const total = valid ? lavXujLineCount(s, e) : 0;
@@ -321,12 +323,16 @@ export function GenerateLavXuj() {
             />
           </label>
           <label className="field">
-            <span className="label">End length</span>
+            <span className="label">
+              End length <span className="hint">({MAX_LAVXUJ_END} at most)</span>
+            </span>
             <input
               className="text text-short"
               inputMode="numeric"
               value={end}
               onChange={(ev) => setEnd(ev.target.value)}
+              aria-invalid={endTooLong}
+              aria-label="End length"
             />
           </label>
           <label className="field grow">
@@ -341,9 +347,14 @@ export function GenerateLavXuj() {
             />
           </label>
         </div>
-        <p className={`estimate ${tooBig ? "warn" : ""}`} aria-live="polite">
-          {valid
-            ? `${plural(total, "line")}, about ${approxMB < 1 ? "less than 1" : Math.round(approxMB).toLocaleString()} MB.${tooBig ? " Too large to save as a data file, but you can download it." : ""}`
+        <p
+          className={`estimate ${tooBig || endTooLong ? "warn" : ""}`}
+          aria-live="polite"
+        >
+          {endTooLong
+            ? `The end length can be ${MAX_LAVXUJ_END} at most. Type ${MAX_LAVXUJ_END} or less.`
+            : valid
+            ? `${plural(total, "line")}, ${approxMB < 1 ? "less than 1" : `about ${Math.round(approxMB).toLocaleString()}`} MB.${tooBig ? " Too large to save as a data file, but you can download it." : ""}`
             : start || end
               ? "Type whole numbers, with the start no bigger than the end."
               : "Type a start and end length to see how big the file will be."}

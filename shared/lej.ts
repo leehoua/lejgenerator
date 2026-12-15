@@ -216,12 +216,16 @@ export function* lavXuj(start: number, end: number): Generator<string> {
 }
 
 /** Validate Generate Lav-Xuj start/end. */
+/** Longest combination Generate Lav-Xuj will make. */
+export const MAX_LAVXUJ_END = 15;
+
 export function validateLavXuj(start: unknown, end: unknown): string | null {
   const s = Number(start);
   const e = Number(end);
   if (!Number.isInteger(s) || !Number.isInteger(e) || s < 1 || s > e) {
     return 'Invalid input — type a start and end number (start ≤ end, at least 1).';
   }
+  if (e > MAX_LAVXUJ_END) return `The end length can be ${MAX_LAVXUJ_END} at most.`;
   return null;
 }
 

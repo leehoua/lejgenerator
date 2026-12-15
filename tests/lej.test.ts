@@ -12,6 +12,7 @@ import {
   formatDateTyping,
   parseDate,
   parseOutsText,
+  validateLavXuj,
   readLines,
   toPairsCsv,
   txisLej,
@@ -89,6 +90,14 @@ describe('dates typed as 8 digits', () => {
       { lej: '98765432109876543210', date: '2026-05-17' },
       { lej: '12345678912345678900', date: '2026-05-18' },
     ]);
+  });
+
+  it('caps Generate Lav-Xuj at an end length of 15', () => {
+    expect(validateLavXuj(1, 15)).toBeNull();
+    expect(validateLavXuj(15, 15)).toBeNull();
+    expect(validateLavXuj(1, 16)).toMatch(/15 at most/);
+    expect(validateLavXuj('3', '99')).toMatch(/15 at most/);
+    expect(validateLavXuj(5, 4)).toMatch(/start ≤ end/);
   });
 
   it('accepts an equals sign between the numbers and the date, same as a space', () => {

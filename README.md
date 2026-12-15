@@ -83,7 +83,7 @@ This changes how the app works:
 
 - **Previous outs** is a table of each draw's 20 numbers and its date. Rows show as plain text, shaded every other row; double-click a row or press **Edit** to change it, and **Delete** to remove it. **Add row** adds an empty row at the top, with example text in grey, and **Save** (or Enter) stores it. **Add multiple rows** takes many at once, pasted one per line (e.g. copied from Excel: `12345678912345678900  01/25/2026`). Find Catch can copy any saved out into its 20-digit box.
 - **Upload a data file once.** After that, pick it from the dropdown in any tool. The selected file stays selected across tabs.
-- **Generate Lav-Xuj** can save its output as a data file, up to 10 million lines. It's then ready to use in the other tools. "Download only" makes a file without saving it, for any size.
+- **Generate Lav-Xuj** takes an end length of 15 at most; anything higher is refused (on the page and by the server). It can save its output as a data file, up to 10 million lines. It's then ready to use in the other tools. "Download only" makes a file without saving it, for any size.
 - **Khiav 1 Lav Xuj** has been removed from the app. Its results from earlier runs can still be downloaded from History.
 - **History** lists every run. You can download its results again, or use **Load inputs** to fill the tool's form with that run's lej and HTF entries.
 - **Find Catch** output is as long as the data file, so it isn't stored. Downloading it from History recomputes it, which only works while that data file still exists.

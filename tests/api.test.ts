@@ -161,6 +161,17 @@ describe('large data files (several compressed blocks)', () => {
   }, 60_000);
 });
 
+describe('Generate Lav-Xuj end length', () => {
+  it('refuses an end length over 15 when saving and when downloading', async () => {
+    const save = await post('/api/datasets/lavxuj', { start: 1, end: 16, name: 'too-long' });
+    expect(save.res.status).toBe(400);
+    expect(save.body.error).toMatch(/15 at most/);
+    const dl = await api('/api/lavxuj/download?start=1&end=16');
+    expect(dl.res.status).toBe(400);
+    expect((await api('/api/datasets')).body.some((d: { name: string }) => d.name.startsWith('too-long'))).toBe(false);
+  });
+});
+
 describe('downloading a large data file in parts', () => {
   it('splits a 6 MB file into parts under Vercel\'s 4.5 MB limit that join back exactly', async () => {
     const text = [...lavXuj(6, 7)].join('\n') + '\n'; // about 6.4 MB
