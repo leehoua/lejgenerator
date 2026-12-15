@@ -3,7 +3,7 @@ import { AuthProvider, useAuth } from './auth';
 import { DatasetsProvider, useDatasets } from './datasets';
 import { OutsProvider, useOuts } from './outs';
 import { LejGenerator } from './components/LejGenerator';
-import { DeleteDuplicates, FindCatch, GenerateLavXuj, TxisLej } from './components/Tools';
+import { DeleteDuplicates, FindCatch, GenerateLavXuj, GeneratePercentage, TxisLej } from './components/Tools';
 import { DataFiles, History } from './components/Records';
 import { PreviousOuts } from './components/PreviousOuts';
 import { Settings } from './components/Settings';
@@ -12,7 +12,7 @@ import { Login } from './components/Login';
 import { DataFileBar } from './components/ui';
 import type { Prefill } from './prefill';
 
-type PageId = 'settings' | 'users' | 'main' | 'find' | 'outs' | 'data' | 'history' | 'lavxuj' | 'txis' | 'dedupe';
+type PageId = 'settings' | 'users' | 'main' | 'find' | 'outs' | 'data' | 'history' | 'lavxuj' | 'txis' | 'dedupe' | 'percent';
 
 /** `admin: true` pages are hidden from normal users (the server refuses them too). */
 const NAV: { group: string; items: { id: PageId; label: string; admin?: boolean }[] }[] = [
@@ -37,6 +37,7 @@ const NAV: { group: string; items: { id: PageId; label: string; admin?: boolean 
       { id: 'lavxuj', label: 'Generate Lav-Xuj', admin: true },
       { id: 'txis', label: 'Txis Lej' },
       { id: 'dedupe', label: 'Delete Duplicates' },
+      { id: 'percent', label: 'Generate Percentage' },
     ],
   },
   {
@@ -79,6 +80,7 @@ function Shell() {
     ),
     txis: <TxisLej />,
     dedupe: <DeleteDuplicates />,
+    percent: <GeneratePercentage />,
     settings: <Settings />,
     ...(isAdmin ? { outs: <PreviousOuts />, data: <DataFiles />, lavxuj: <GenerateLavXuj />, users: <Users /> } : {}),
   };

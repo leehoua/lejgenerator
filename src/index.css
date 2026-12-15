@@ -293,6 +293,9 @@ label.btn { position: relative; }
 .ladder-bar { height: 10px; border-radius: 5px; background: var(--cell); overflow: hidden; }
 .ladder-bar span { display: block; height: 100%; min-width: 3px; border-radius: 5px; background: var(--gold); }
 .ladder-count { font-variant-numeric: tabular-nums; text-align: right; }
+.percent-list li { grid-template-columns: 2.5rem minmax(60px, 1fr) 5.5rem 7rem; }
+.percent-digit { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
+.percent-value { font-weight: 700; }
 
 .result-card {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
@@ -434,6 +437,8 @@ tr.selected td { background: color-mix(in srgb, var(--jade-soft) 60%, transparen
   .generate-grid, .add-out, .two-col { grid-template-columns: 1fr; }
   .ladder li { grid-template-columns: 5rem minmax(40px, 1fr) auto; }
   .ladder li .btn { grid-column: 1 / -1; justify-self: start; }
+  .percent-list li { grid-template-columns: 2rem minmax(40px, 1fr) 4.5rem; }
+  .percent-list li > :last-child { display: none; }
   .toolbar-end { margin-left: 0; }
   .out-text { font-size: 16px; letter-spacing: 0.04em; }
   /* On narrow screens each out becomes a two-line card: the numbers, then the date and buttons. */

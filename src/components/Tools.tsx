@@ -1,6 +1,6 @@
 // The tool windows from the original app's bottom button row, redesigned.
-import { useState } from 'react';
-import { deleteDuplicates, formatOutDate, lavXujLineCount, safeFileName, txisLej, validateLavXuj } from '../../shared/lej';
+import { useMemo, useRef, useState } from 'react';
+import { deleteDuplicates, formatOutDate, generatePercentage, lavXujLineCount, safeFileName, txisLej, validateLavXuj } from '../../shared/lej';
 import { api, plural, urls, type Run } from '../api';
 import { useDatasets } from '../datasets';
 import { fetchFile, type FileResult } from '../download';
@@ -280,6 +280,96 @@ export function DeleteDuplicates() {
         {keep && <p className="hint">{removed > 0 ? `${plural(removed, 'line')} removed.` : 'No lines removed yet.'}</p>}
         <OutputBox label="Result data" value={out} rows={10} />
       </Section>
+    </Page>
+  );
+}
+
+// ------------------------------------------------- Generate Percentage (generatePercentage)
+
+export function GeneratePercentage() {
+  const [lej, setLej] = useState('');
+  const [text, setText] = useState('');
+  const [fileError, setFileError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // Results update as you type, like Txis Lej. Everything is worked out in the browser.
+  const result = useMemo(() => {
+    if (!isLej(lej) || !text.trim()) return null;
+    try {
+      return { ok: generatePercentage(text, lej) };
+    } catch (e) {
+      return { error: message(e) };
+    }
+  }, [lej, text]);
+  const ok = result?.ok;
+  const top = ok ? Math.max(1, ok.rows[0].count) : 1;
+
+  const openFile = async (file?: File) => {
+    if (!file) return;
+    setFileError('');
+    try {
+      setText(await file.text());
+    } catch (e) {
+      setFileError(message(e));
+    } finally {
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
+
+  return (
+    <Page title="Generate Percentage" description="Add up each line's numbers, then see how often each digit 0–9 comes up.">
+      <Section>
+        <LejField label="20 tus lej" value={lej} onChange={setLej} autoFocus />
+        <div className="field">
+          <div className="output-head">
+            <span className="label" id="percent-lines-label">
+              Lines of letters
+            </span>
+            <span>
+              {text && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setText('')}>
+                  Clear
+                </button>
+              )}
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => fileInput.current?.click()}>
+                Open a .txt
+              </button>
+            </span>
+            <input ref={fileInput} type="file" accept=".txt,.csv,text/plain" className="visually-hidden" aria-label="Open a .txt of lines" onChange={(e) => openFile(e.target.files?.[0])} />
+          </div>
+          <textarea
+            className="text"
+            rows={10}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            aria-labelledby="percent-lines-label"
+            placeholder={'One combination per line, for example\nBCDEF\nGHKLM'}
+            spellCheck={false}
+          />
+          <span className="hint">Lines of 2 letters or fewer are skipped, as in the original app. A file you open stays in your browser.</span>
+        </div>
+        <Status kind="error">{fileError || result?.error}</Status>
+        {!isLej(lej) && text.trim() && <p className="missing">Fill in all 20 numbers to see the percentages.</p>}
+        {ok && ok.lines === 0 && <Status kind="info">No lines to count yet. Each line needs 3 or more letters.</Status>}
+      </Section>
+
+      {ok && ok.lines > 0 && (
+        <Section title="Results" hint={`From ${plural(ok.lines, 'line')}, most common digit first.`}>
+          <ol className="ladder percent-list">
+            {ok.rows.map((r) => (
+              <li key={r.digit}>
+                <span className="percent-digit">{r.digit}</span>
+                <span className="ladder-bar" aria-hidden>
+                  <span style={{ width: `${(r.count / top) * 100}%` }} />
+                </span>
+                <span className="ladder-count percent-value">{r.percent}%</span>
+                <span className="ladder-count muted">{plural(r.count, 'line')}</span>
+              </li>
+            ))}
+          </ol>
+          <OutputBox label="As text" value={ok.text} rows={4} />
+        </Section>
+      )}
     </Page>
   );
 }

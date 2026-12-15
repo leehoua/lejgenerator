@@ -89,7 +89,7 @@ This changes how the app works:
 - **Find Catch** output is as long as the data file, so it isn't stored. Downloading it from History recomputes it, which only works while that data file still exists.
 - **Deleting a data file** keeps the saved results of runs that used it.
 
-Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
+Txis Lej, Delete Duplicates and Generate Percentage run entirely in the browser and aren't saved.
 
 ## Project layout
 
@@ -105,7 +105,7 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 | `api/index.ts` | The same server as a Vercel Function. |
 | `vercel.json` | Sends `/api/...` to the function on Vercel. |
 | `src/components/LejGenerator.tsx` | Main window (`LejGenerator.py`). |
-| `src/components/Tools.tsx` | Find Catch, Generate Lav-Xuj, Txis Lej, Delete Duplicates. |
+| `src/components/Tools.tsx` | Find Catch, Generate Lav-Xuj, Txis Lej, Delete Duplicates, Generate Percentage. |
 | `src/components/Records.tsx` | Data files and History pages. |
 | `src/components/PreviousOuts.tsx` | Previous outs page. |
 | `src/components/Settings.tsx`, `src/theme.ts` | Settings page (password, theme). |
@@ -119,7 +119,8 @@ Txis Lej and Delete Duplicates run entirely in the browser and aren't saved.
 - Each 20-digit entry is a row of cells under the letters B–U, in groups of five. Typing moves to the next cell, and at the end of a row it moves on to the HTF cells and then the next row. Pasting a number fills the cells from where you paste. Backspace and the arrow keys move back and forth.
 - **Clear rows** asks before clearing anything.
 - There's no SET button any more. The page shows what's missing, and Generate turns on once every row is filled. H, T and F are three buttons that show the digits each one would use.
-- Txis Lej and Delete Duplicates update as you type.
+- Txis Lej, Delete Duplicates and Generate Percentage update as you type.
+- **Generate Percentage** (from `generatePercentage` in the Python app): enter the 20 numbers and paste lines of letters (or open a .txt, which stays in the browser). Each line's letters are added up using the 20 numbers, mod 10, and the page shows how often each digit 0–9 comes up, most common first, plus the original text output to copy. As in the original, lines of 2 characters or fewer are skipped, and percentages are rounded exactly as Python's `round(x, 2)` does. The original's H/T/F menu didn't affect the result, so it isn't included.
 - In Lej Generator, each row's HTF fills in from the 4th, 5th and 6th numbers of the row above it (rows run 2, 3, 4 … from the top); only the HTF for 2 Xuj Dhau los is typed by hand.
 - **Settings** chooses the appearance (System, Light or Dark) and an accent color (Jade, Ocean, Plum or Amber). The choice is saved in that browser, so each device can have its own.
 

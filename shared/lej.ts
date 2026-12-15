@@ -225,6 +225,60 @@ export function validateLavXuj(start: unknown, end: unknown): string | null {
   return null;
 }
 
+// ------------------------------------------------------ Generate Percentage
+
+/**
+ * Python's round(x, 2) printed with str(): ties go to the even digit, and whole numbers
+ * keep one decimal ("50.0"). JavaScript's toFixed rounds ties up, so exact ties
+ * (x.xx5 is only exact when x is a multiple of 1/8) are handled here.
+ */
+export function pyRound2(x: number): string {
+  let r: number;
+  if (Number.isInteger(x * 8) && !Number.isInteger(x * 4)) {
+    const lower = Math.floor(x * 100); // exact: x * 100 is a multiple of 12.5
+    const hundredths = lower % 2 === 0 ? lower : lower + 1;
+    r = Number(`${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, '0')}`);
+  } else {
+    r = Number(x.toFixed(2));
+  }
+  const text = String(r);
+  return Number.isInteger(r) ? `${text}.0` : text;
+}
+
+export interface PercentRow {
+  digit: number;
+  count: number;
+  /** As the original prints it, e.g. "33.33" or "50.0". */
+  percent: string;
+}
+
+/**
+ * Port of generatePercentage: each pasted line's total (its letters' digits added up, mod 10),
+ * then how often each digit 0–9 comes up, most common first. As in the original, lines of
+ * 2 characters or fewer are skipped, and digits with the same count stay in 0–9 order.
+ */
+export function generatePercentage(pasted: string, lej: string): { lines: number; rows: PercentRow[]; text: string } {
+  const map = buildDigitMap(lej);
+  const counts = Array<number>(10).fill(0);
+  let lines = 0;
+  for (const raw of pasted.toUpperCase().split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    if (line.length <= 2) continue;
+    counts[lineTotal(line, map)]++;
+    lines++;
+  }
+  // Array.prototype.sort is stable, like Python's sorted(), so ties keep 0–9 order.
+  const rows = counts
+    .map((count, digit) => ({ digit, count, percent: lines ? pyRound2((count / lines) * 100) : '0.0' }))
+    .sort((a, b) => b.count - a.count);
+  const text =
+    'These numbers are the result from the formulas\n' +
+    rows.map((r) => `${r.digit}\t`).join('') +
+    '\n' +
+    rows.map((r) => `${r.digit}=${r.percent}%\t`).join('');
+  return { lines, rows, text };
+}
+
 // ---------------------------------------------------------------- Txis Lej
 
 /** Every H×T×F digit combination, each followed by "-". */
