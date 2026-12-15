@@ -33,3 +33,16 @@ export function* readFileLines(file: string): Generator<string> {
     fs.closeSync(fd);
   }
 }
+
+/**
+ * The lines in one uploaded piece of a file. Pieces always end on a whole line, so a
+ * character is never split between two pieces. Same rules as readFileLines.
+ */
+export function bufferLines(buf: Buffer): string[] {
+  return buf
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+    .split('\n')
+    .map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
+    .filter((l) => l !== '');
+}

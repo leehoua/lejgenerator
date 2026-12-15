@@ -7,7 +7,7 @@ interface DatasetsState {
   selectedId: number | null;
   select: (id: number | null) => void;
   refresh: () => Promise<void>;
-  upload: (file: File) => Promise<Dataset>;
+  upload: (file: File, onProgress?: (done: number) => void) => Promise<Dataset>;
   loadError: string;
 }
 
@@ -31,12 +31,12 @@ export function DatasetsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const upload = useCallback(
-    async (file: File) => {
+    async (file: File, onProgress?: (done: number) => void) => {
       // Same rule the server enforces: no two data files with the same name.
       if (datasets.some((d) => d.name.toLowerCase() === file.name.trim().toLowerCase())) {
         throw new Error(`A data file named "${file.name}" already exists. Rename the file, or delete the old one in Data files first.`);
       }
-      const ds = await api.uploadDataset(file);
+      const ds = await api.uploadDataset(file, onProgress);
       await refresh();
       select(ds.id);
       return ds;

@@ -37,7 +37,7 @@ If neither setting is present, the app uses a local file, `data/lej.db`, so it s
 - The function reads `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from the Vercel project. Check they exist under **Project > Settings > Environment Variables** for **Production** (and Preview, if you use preview links). Redeploy after adding or changing them.
 - To check a deployment, open `https://<your-app>.vercel.app/api/health`. It shows `"ok": true` and the Turso host when connected. Otherwise it says which setting is missing or what went wrong.
 - On Vercel the app never falls back to a local file: without the Turso settings, it reports the problem instead of silently losing data.
-- Vercel limits a request to about 4.5 MB, so upload data files larger than that while running locally (`npm run dev`, connected to the same Turso database). Generate Lav-Xuj creates its data on the server, so it isn't affected.
+- Vercel refuses any single request over 4.5 MB (error 413). Data file uploads get around this: the browser sends the file in pieces of up to 3 MB, each ending on a whole line, and the server adds each piece to the file. The file stays hidden until the last piece arrives, and a failed upload is removed. So data files of any size upload the same way on Vercel and locally.
 - `vite.config.ts` sets `base` to `/react-vite-deploy` unless `VITE_BASE_PATH` is set. `vercel.json` maps that path back to the site root, so the app opens at both `/` and `/react-vite-deploy/`.
 
 ## Run it

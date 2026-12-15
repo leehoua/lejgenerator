@@ -148,14 +148,16 @@ export function DataFileBar() {
   const isAdmin = useAuth().user?.role === 'admin';
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
+    setProgress(0);
     setError('');
     try {
-      await upload(file);
+      await upload(file, setProgress);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -180,7 +182,7 @@ export function DataFileBar() {
       {isAdmin && (
         <>
           <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} disabled={busy}>
-            {busy ? 'Uploading …' : 'Upload .txt'}
+            {busy ? `Uploading … ${Math.floor(progress * 100)}%` : 'Upload .txt'}
           </button>
           <input ref={input} type="file" accept=".txt,.csv,text/plain" className="visually-hidden" aria-label="Upload data file" onChange={(e) => onFile(e.target.files?.[0])} />
         </>

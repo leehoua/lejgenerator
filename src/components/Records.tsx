@@ -12,6 +12,7 @@ export function DataFiles() {
   const { datasets, refresh, selectedId, select, upload } = useDatasets();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
 
   const remove = async (id: number, name: string) => {
     if (!confirm(`Delete “${name}”? Results already saved in History are kept.`)) return;
@@ -26,9 +27,10 @@ export function DataFiles() {
   const onFile = async (file?: File) => {
     if (!file) return;
     setBusy(true);
+    setProgress(0);
     setError('');
     try {
-      await upload(file);
+      await upload(file, setProgress);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -41,7 +43,7 @@ export function DataFiles() {
       <Section
         actions={
           <label className={`btn btn-primary ${busy ? 'is-busy' : ''}`}>
-            {busy ? 'Uploading …' : 'Upload .txt'}
+            {busy ? `Uploading … ${Math.floor(progress * 100)}%` : 'Upload .txt'}
             <input type="file" accept=".txt,.csv,text/plain" className="visually-hidden" onChange={(e) => onFile(e.target.files?.[0])} />
           </label>
         }

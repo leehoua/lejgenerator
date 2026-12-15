@@ -35,6 +35,10 @@ import {
   getOut,
   getRun,
   insertDataset,
+  startDataset,
+  importingLineCount,
+  appendDatasetLines,
+  finishDataset,
   insertOuts,
   insertRun,
   listDatasets,
@@ -45,7 +49,7 @@ import {
   type DB,
   type RunRow,
 } from './db.js';
-import { readFileLines } from './readLines.js';
+import { bufferLines, readFileLines } from './readLines.js';
 import {
   countAdmins,
   createUser,
@@ -275,6 +279,49 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     } finally {
       fs.rm(file.path, { force: true }, () => {});
     }
+  });
+
+  // Large files go up in pieces (Vercel limits each request to 4.5 MB). The browser sends
+  // each piece as raw bytes ending on a whole line, with ?after=<lines stored so far> so a
+  // repeated or out-of-order piece is refused instead of stored twice.
+  app.post('/api/datasets/uploads', adminOnly, async (req, res) => {
+    const name = String(req.body?.name ?? '').trim();
+    if (!name) throw new HttpError(400, 'The file needs a name.');
+    await assertNewName(name);
+    res.status(201).json({ id: await startDataset(db, name, 'upload') });
+  });
+
+  app.put('/api/datasets/uploads/:id', adminOnly, express.raw({ type: 'application/octet-stream', limit: '8mb' }), async (req, res) => {
+    const uploadId = id(req.params.id);
+    const stored = await importingLineCount(db, uploadId);
+    if (stored === undefined) throw new HttpError(404, 'That upload no longer exists. Start the upload again.');
+    if (Number(req.query.after) !== stored) throw new HttpError(409, 'Part of the upload went missing. Start the upload again.');
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'Send the file piece as raw bytes.');
+    res.json({ lines: await appendDatasetLines(db, uploadId, bufferLines(req.body)) });
+  });
+
+  app.post('/api/datasets/uploads/:id/finish', adminOnly, async (req, res) => {
+    const uploadId = id(req.params.id);
+    const stored = await importingLineCount(db, uploadId);
+    if (stored === undefined) throw new HttpError(404, 'That upload no longer exists. Start the upload again.');
+    if (stored === 0) {
+      await deleteDataFile(db, uploadId);
+      throw new HttpError(400, 'That file is empty.');
+    }
+    const name = String((await db.execute({ sql: 'SELECT name FROM data_files WHERE id = ?', args: [uploadId] })).rows[0].name);
+    try {
+      await assertNewName(name); // someone may have saved the same name meanwhile
+    } catch (e) {
+      await deleteDataFile(db, uploadId);
+      throw e;
+    }
+    res.status(201).json(await finishDataset(db, uploadId));
+  });
+
+  app.delete('/api/datasets/uploads/:id', adminOnly, async (req, res) => {
+    const uploadId = id(req.params.id);
+    if ((await importingLineCount(db, uploadId)) !== undefined) await deleteDataFile(db, uploadId);
+    res.status(204).end();
   });
 
   app.post('/api/datasets/lavxuj', adminOnly, async (req, res) => {

@@ -8,6 +8,7 @@ import ref from './fixtures/python-reference.json';
 import { createApp } from '../server/app';
 import { openDb, type DB } from '../server/db';
 import { findCatch, generateMatches, lavXuj, toPairsCsv, type HTF } from '../shared/lej';
+import { api as client } from '../src/api';
 
 let db: DB;
 let server: Server;
@@ -141,6 +142,70 @@ describe('large data files (several compressed blocks)', () => {
     for (const r of [run, f.body]) await api(`/api/runs/${r.id}`, { method: 'DELETE' });
     await api(`/api/datasets/${up.body.id}`, { method: 'DELETE' });
   }, 60_000);
+});
+
+describe('uploading in pieces (for files over Vercel\'s 4.5 MB request limit)', () => {
+  /** Run the browser's upload code against the test server, signed in with `as`. */
+  const browserUpload = async (file: File, pieceBytes: number, as = cookie) => {
+    const realFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = (input, init = {}) => {
+      requests++;
+      const headers = new Headers(init.headers);
+      headers.set('Cookie', as);
+      return realFetch(base + String(input), { ...init, headers });
+    };
+    const progress: number[] = [];
+    try {
+      const ds = await client.uploadDataset(file, (p) => progress.push(p), pieceBytes);
+      return { ds, progress, requests };
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  };
+
+  it('stores a file sent in many pieces exactly as one upload would', async () => {
+    const lines = [...lavXuj(5, 6)]; // about 1.3 MB
+    // BOM, Windows line endings and a missing final newline, like a real-world file
+    const text = '\uFEFF' + lines.join('\r\n');
+    const { ds, progress, requests } = await browserUpload(new File([text], 'pieces.txt'), 100 * 1024);
+    expect(requests).toBeGreaterThan(10);
+    expect(progress.at(-1)).toBe(1);
+    expect(ds.name).toBe('pieces.txt');
+    expect(ds.line_count).toBe(lines.length);
+    expect((await api(`/api/datasets/${ds.id}/download`)).body).toBe(lines.join('\n') + '\n');
+    await api(`/api/datasets/${ds.id}`, { method: 'DELETE' });
+  }, 60_000);
+
+  it('refuses a repeated piece, duplicate names, empty files and normal users', async () => {
+    const start = await post('/api/datasets/uploads', { name: 'retry.txt' });
+    expect(start.res.status).toBe(201);
+    const piece = (after: number) =>
+      api(`/api/datasets/uploads/${start.body.id}?after=${after}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: 'BCD\nEFG\n' });
+    expect((await piece(0)).body.lines).toBe(2);
+    expect((await piece(0)).res.status).toBe(409); // sent twice: not stored twice
+    expect((await piece(2)).body.lines).toBe(4);
+    // hidden until finished
+    expect((await api('/api/datasets')).body.some((d: { name: string }) => d.name === 'retry.txt')).toBe(false);
+    const done = await post(`/api/datasets/uploads/${start.body.id}/finish`, {});
+    expect(done.body.line_count).toBe(4);
+    expect((await post('/api/datasets/uploads', { name: 'RETRY.txt' })).res.status).toBe(409);
+    await api(`/api/datasets/${done.body.id}`, { method: 'DELETE' });
+
+    const empty = await post('/api/datasets/uploads', { name: 'empty.txt' });
+    expect((await post(`/api/datasets/uploads/${empty.body.id}/finish`, {})).body.error).toMatch(/empty/);
+
+    const su = await signIn('/api/auth/signup', 'uploader', 'password123');
+    await expect(browserUpload(new File(['BCD\n'], 'nope.txt'), 1024, su.cookie)).rejects.toThrow(/Only an admin/);
+  });
+
+  it('removes a half-finished upload when one piece fails', async () => {
+    const before = await countRows("SELECT COUNT(*) AS n FROM data_files WHERE status = 'importing'");
+    const oneLongLine = 'B'.repeat(5000);
+    await expect(browserUpload(new File([oneLongLine + '\nCD\n'], 'long.txt'), 1024)).rejects.toThrow(/longer than/);
+    await new Promise((r) => setTimeout(r, 100)); // the clean-up request is not awaited
+    expect(await countRows("SELECT COUNT(*) AS n FROM data_files WHERE status = 'importing'")).toBe(before);
+  });
 });
 
 describe('accounts and roles', () => {

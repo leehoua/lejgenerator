@@ -143,6 +143,48 @@ export async function insertDataset(db: DB, name: string, source: DatasetRow['so
   return (await getDataset(db, id))!;
 }
 
+// Uploads in pieces. Vercel refuses any request over 4.5 MB, so the browser sends a large
+// file a few MB at a time: start → append (once per piece) → finish. Until finish, the file
+// stays 'importing' and hidden, and a server start removes it if it sits untouched for 30 minutes.
+
+/** Start a data file that will be filled by appendDatasetLines. Returns its id. */
+export async function startDataset(db: DB, name: string, source: DatasetRow['source']) {
+  const res = await db.execute({ sql: 'INSERT INTO data_files (name, source) VALUES (?, ?) RETURNING id', args: [name, source] });
+  return Number(res.rows[0].id);
+}
+
+/** An unfinished upload's line count, or undefined if there is no such upload. */
+export async function importingLineCount(db: DB, id: number) {
+  const r = await db.execute({ sql: "SELECT line_count FROM data_files WHERE id = ? AND status = 'importing'", args: [id] });
+  return r.rows[0] ? Number(r.rows[0].line_count) : undefined;
+}
+
+/**
+ * Add one piece of lines to an unfinished upload. The blocks and the new line count are
+ * written in one transaction, so a piece is either stored whole or not at all.
+ */
+export async function appendDatasetLines(db: DB, id: number, lines: string[]) {
+  const n = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM data_file_blocks WHERE file_id = ?', args: [id] });
+  const first = Number(n.rows[0].n);
+  const statements: InStatement[] = [];
+  const count = await writeBlocks(lines, async (blockNo, content) => {
+    statements.push({ sql: 'INSERT INTO data_file_blocks (file_id, block_no, content) VALUES (?, ?, ?)', args: [id, first + blockNo, content] });
+  });
+  // Touching created_at keeps a long, still-active upload from being cleaned up as stale.
+  statements.push({
+    sql: "UPDATE data_files SET line_count = line_count + ?, created_at = datetime('now') WHERE id = ? AND status = 'importing'",
+    args: [count, id],
+  });
+  await db.batch(statements, 'write');
+  return (await importingLineCount(db, id)) ?? 0;
+}
+
+/** Mark an upload complete so it shows up in the lists. */
+export async function finishDataset(db: DB, id: number) {
+  await db.execute({ sql: "UPDATE data_files SET status = 'ready', created_at = datetime('now') WHERE id = ? AND status = 'importing'", args: [id] });
+  return (await getDataset(db, id))!;
+}
+
 /** A ready data file with this name, ignoring upper/lower case, if there is one. */
 export async function findDatasetByName(db: DB, name: string) {
   const r = await db.execute({ sql: "SELECT * FROM data_files WHERE status = 'ready' AND lower(name) = lower(?) LIMIT 1", args: [name.trim()] });

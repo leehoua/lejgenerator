@@ -75,6 +75,41 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** Bytes per upload request. Vercel refuses requests over 4.5 MB, so stay well under it. */
+export const UPLOAD_PIECE_BYTES = 3 * 1024 * 1024;
+
+/**
+ * Upload a data file of any size: a few MB per request, each piece ending on a whole line.
+ * `onProgress` gets 0–1. If anything fails, the half-made file is removed.
+ */
+async function uploadDataset(file: File, onProgress?: (done: number) => void, pieceBytes = UPLOAD_PIECE_BYTES): Promise<Dataset> {
+  const { id } = await request<{ id: number }>('/api/datasets/uploads', json('POST', { name: file.name }));
+  try {
+    let offset = 0;
+    let lines = 0;
+    onProgress?.(0);
+    while (offset < file.size) {
+      let bytes = new Uint8Array(await file.slice(offset, offset + pieceBytes).arrayBuffer());
+      if (offset + bytes.length < file.size) {
+        const end = bytes.lastIndexOf(10); // last newline in this piece
+        if (end < 0) throw new Error(`The file has a line longer than ${Math.round(pieceBytes / 1048576)} MB. Is it the right file?`);
+        bytes = bytes.subarray(0, end + 1);
+      }
+      ({ lines } = await request<{ lines: number }>(`/api/datasets/uploads/${id}?after=${lines}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: bytes,
+      }));
+      offset += bytes.length;
+      onProgress?.(offset / file.size);
+    }
+    return await request<Dataset>(`/api/datasets/uploads/${id}/finish`, { method: 'POST' });
+  } catch (e) {
+    fetch(`/api/datasets/uploads/${id}`, { method: 'DELETE' }).catch(() => {});
+    throw e;
+  }
+}
+
 export const api = {
   me: () => request<User>('/api/auth/me'),
   login: (username: string, password: string) => request<User>('/api/auth/login', json('POST', { username, password })),
@@ -87,11 +122,7 @@ export const api = {
   deleteUser: (id: number) => request<void>(`/api/users/${id}`, { method: 'DELETE' }),
 
   datasets: () => request<Dataset[]>('/api/datasets'),
-  uploadDataset: (file: File) => {
-    const fd = new FormData();
-    fd.append('file', file);
-    return request<Dataset>('/api/datasets', { method: 'POST', body: fd });
-  },
+  uploadDataset,
   deleteDataset: (id: number) => request<void>(`/api/datasets/${id}`, { method: 'DELETE' }),
   saveLavXuj: (start: number, end: number, name: string) =>
     request<Dataset>('/api/datasets/lavxuj', json('POST', { start, end, name })),
