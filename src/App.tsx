@@ -17,10 +17,14 @@ type PageId = 'settings' | 'users' | 'main' | 'find' | 'outs' | 'data' | 'histor
 /** `admin: true` pages are hidden from normal users (the server refuses them too). */
 const NAV: { group: string; items: { id: PageId; label: string; admin?: boolean }[] }[] = [
   {
-    group: 'Generate',
+    group: 'Tools',
     items: [
       { id: 'main', label: 'Lej Generator' },
       { id: 'find', label: 'Find Catch' },
+      { id: 'lavxuj', label: 'Generate Lav-Xuj', admin: true },
+      { id: 'txis', label: 'Txis Lej' },
+      { id: 'dedupe', label: 'Delete Duplicates' },
+      { id: 'percent', label: 'Generate Percentage' },
     ],
   },
   {
@@ -29,15 +33,6 @@ const NAV: { group: string; items: { id: PageId; label: string; admin?: boolean 
       { id: 'outs', label: 'Previous outs', admin: true },
       { id: 'data', label: 'Data files', admin: true },
       { id: 'history', label: 'History' },
-    ],
-  },
-  {
-    group: 'Tools',
-    items: [
-      { id: 'lavxuj', label: 'Generate Lav-Xuj', admin: true },
-      { id: 'txis', label: 'Txis Lej' },
-      { id: 'dedupe', label: 'Delete Duplicates' },
-      { id: 'percent', label: 'Generate Percentage' },
     ],
   },
   {
