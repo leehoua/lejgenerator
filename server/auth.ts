@@ -15,6 +15,8 @@ export interface User {
   username: string;
   role: Role;
   mustChangePassword: boolean;
+  /** A disabled account can't log in, and its sessions end. */
+  disabled: boolean;
   created_at: string;
 }
 
@@ -29,6 +31,7 @@ export const USER_TABLES = [
     password_hash         TEXT    NOT NULL,
     role                  TEXT    NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
     must_change_password  INTEGER NOT NULL DEFAULT 0,
+    disabled              INTEGER NOT NULL DEFAULT 0,
     created_at            TEXT    NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
@@ -74,13 +77,26 @@ const toUser = (r: Row): User => ({
   username: String(r.username),
   role: r.role as Role,
   mustChangePassword: Number(r.must_change_password) === 1,
+  disabled: Number(r.disabled) === 1,
   created_at: String(r.created_at),
 });
 
-/** Create the default admin account the first time the app starts. */
+/** Databases made before accounts could be disabled get the new column. */
+export async function migrateUsers(db: DB) {
+  const cols = await db.execute('PRAGMA table_info(users)');
+  if (!cols.rows.some((c) => c.name === 'disabled')) {
+    await db.execute('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
+  }
+}
+
+/**
+ * Create the default admin account the first time the app starts, when there are no
+ * accounts at all. Only then: if it were re-created whenever no account is named
+ * "adminuser", renaming or deleting it would bring back a login with a known password.
+ */
 export async function seedDefaultAdmin(db: DB) {
-  const exists = await db.execute({ sql: 'SELECT 1 FROM users WHERE username = ?', args: [DEFAULT_ADMIN.username] });
-  if (exists.rows.length) return;
+  const any = await db.execute('SELECT 1 FROM users LIMIT 1');
+  if (any.rows.length) return;
   await db.execute({
     sql: "INSERT OR IGNORE INTO users (username, password_hash, role, must_change_password) VALUES (?, ?, 'admin', 1)",
     args: [DEFAULT_ADMIN.username, await hashPassword(DEFAULT_ADMIN.password)],
@@ -116,8 +132,24 @@ export async function setPassword(db: DB, userId: number, password: string, must
   });
 }
 
+/** Admins who can log in (not disabled). */
 export async function countAdmins(db: DB) {
-  return Number((await db.execute("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'")).rows[0].n);
+  return Number((await db.execute("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0")).rows[0].n);
+}
+
+export async function renameUser(db: DB, userId: number, username: string) {
+  await db.execute({ sql: 'UPDATE users SET username = ? WHERE id = ?', args: [username.trim(), userId] });
+}
+
+/** Disable or re-enable an account. Disabling also ends its sessions. */
+export async function setDisabled(db: DB, userId: number, disabled: boolean) {
+  await db.batch(
+    [
+      { sql: 'UPDATE users SET disabled = ? WHERE id = ?', args: [disabled ? 1 : 0, userId] },
+      ...(disabled ? [{ sql: 'DELETE FROM sessions WHERE user_id = ?', args: [userId] }] : []),
+    ],
+    'write',
+  );
 }
 
 // ------------------------------------------------------------------ sessions
@@ -153,7 +185,7 @@ export async function sessionUser(db: DB, req: Request) {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return undefined;
   const r = await db.execute({
-    sql: "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now')",
+    sql: "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now') AND u.disabled = 0",
     args: [sha256(token)],
   });
   return r.rows[0] ? toUser(r.rows[0]) : undefined;

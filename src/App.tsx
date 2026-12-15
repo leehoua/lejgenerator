@@ -124,7 +124,7 @@ function Shell() {
             <span>
               {user.username === 'adminuser'
                 ? "You're using the default admin password. Anyone who knows it can log in as admin, so change it now."
-                : 'Your password was reset by an admin. Choose your own password.'}
+                : 'Choose your own password. The one you have now was set for you, so someone else may know it.'}
             </span>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setPage('settings')}>
               Change password

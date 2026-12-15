@@ -25,10 +25,10 @@ If neither setting is present, the app uses a local file, `data/lej.db`, so it s
 ## Accounts
 
 - Everyone logs in. **Sign up** creates a normal **user** account.
-- The first start creates the admin account **`adminuser`** with password **`adminpassword`**. The app shows a banner until that password is changed. Change it straight away (Settings > Password): anyone who knows the default can log in as admin.
+- The first start, when there are no accounts yet, creates the admin account **`adminuser`** with password **`adminpassword`**. It is never re-created after that, so renaming or deleting it can't bring back a login with the known password. The app shows a banner until that password is changed. Change it straight away (Settings > Password): anyone who knows the default can log in as admin.
 - **Users** can generate, use Find Catch, see History, pick an existing data file, and fill rows from previous outs with the pop-up.
 - **Users can also use their own .txt data file** ("Use my own .txt"). It never leaves their browser: it isn't uploaded or saved, the Lej Generator and Find Catch work it out in the browser (in a background worker, so the page stays responsive), and the results are downloaded straight from the browser and not added to History. The file is gone after logging out, reloading or closing the tab. Admin uploads are still saved on the server for everyone.
-- **Admins** can also use the **Previous outs** page (add, edit, delete), upload and delete data files, use Generate Lav-Xuj, and manage accounts on the **Users** page (make someone an admin, reset a password, delete an account). The server enforces this, not just the menu.
+- **Admins** can also use the **Previous outs** page (add, edit, delete), upload and delete data files, use Generate Lav-Xuj, and manage accounts on the **Users** page (change someone's username, make someone an admin, disable or re-enable an account, reset a password, delete an account). Only admins can change usernames. A **disabled** account is logged out straight away and can't log in (it sees "This account is disabled" only after typing the right password, so strangers can't tell which accounts exist). Admins can't disable or demote themselves, and the last admin who can log in can't be disabled or deleted. The server enforces this, not just the menu.
 - Data (previous outs, data files, history) is shared by everyone.
 - Passwords are stored as salted scrypt hashes. Sign-ins last 30 days, in an httpOnly cookie.
 

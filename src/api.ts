@@ -15,6 +15,8 @@ export interface User {
   username: string;
   role: 'user' | 'admin';
   mustChangePassword: boolean;
+  /** A disabled account can't log in. */
+  disabled: boolean;
   created_at: string;
 }
 
@@ -118,7 +120,8 @@ export const api = {
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   changePassword: (current: string, next: string) => request<User>('/api/auth/password', json('POST', { current, next })),
   users: () => request<User[]>('/api/users'),
-  setRole: (id: number, role: User['role']) => request<User>(`/api/users/${id}`, json('PATCH', { role })),
+  /** Admin: change a user's role, username or status. */
+  updateUser: (id: number, changes: Partial<Pick<User, 'role' | 'username' | 'disabled'>>) => request<User>(`/api/users/${id}`, json('PATCH', changes)),
   resetPassword: (id: number, password: string) => request<void>(`/api/users/${id}/password`, json('POST', { password })),
   deleteUser: (id: number) => request<void>(`/api/users/${id}`, { method: 'DELETE' }),
 

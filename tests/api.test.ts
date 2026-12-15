@@ -7,6 +7,11 @@ import JSZip from 'jszip';
 import ref from './fixtures/python-reference.json';
 import { createApp } from '../server/app';
 import { openDb, type DB } from '../server/db';
+import { seedDefaultAdmin } from '../server/auth';
+import { createClient } from '@libsql/client';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { findCatch, generateMatches, lavXuj, toPairsCsv, type HTF } from '../shared/lej';
 import { api as client } from '../src/api';
 
@@ -302,6 +307,76 @@ describe('accounts and roles', () => {
     expect(again.body).toMatchObject({ role: 'user', mustChangePassword: true });
     expect((await api(`/api/users/${maiv.id}`, { method: 'DELETE' })).res.status).toBe(204);
     expect((await signIn('/api/auth/login', 'maiv', 'temporary123')).res.status).toBe(401);
+  });
+
+  it('disables and re-enables an account', async () => {
+    const su = await signIn('/api/auth/signup', 'nengxee', 'password123');
+    const uid = su.body.id;
+    const patch = (body: unknown, as = cookie) => api(`/api/users/${uid}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, as);
+    expect(su.body.disabled).toBe(false);
+
+    expect((await patch({ disabled: true })).body.disabled).toBe(true);
+    expect((await api('/api/auth/me', {}, su.cookie)).res.status).toBe(401); // logged out straight away
+    const blocked = await signIn('/api/auth/login', 'nengxee', 'password123');
+    expect(blocked.res.status).toBe(403);
+    expect(blocked.body.error).toMatch(/disabled/);
+    expect(blocked.cookie).toBe('');
+    // A wrong password still gets the usual answer, so nobody learns the account exists.
+    expect((await signIn('/api/auth/login', 'nengxee', 'wrong-pass')).body.error).toBe('Wrong username or password.');
+
+    expect((await patch({ disabled: false })).body.disabled).toBe(false);
+    expect((await signIn('/api/auth/login', 'nengxee', 'password123')).res.status).toBe(200);
+
+    const self = (await api('/api/users')).body.find((u: { username: string }) => u.username === 'adminuser');
+    const selfPatch = await api(`/api/users/${self.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ disabled: true }) });
+    expect(selfPatch.res.status).toBe(400);
+    expect((await patch({ disabled: 'yes' })).res.status).toBe(400);
+    // Normal users can't change anyone's status, their own included.
+    const fresh = await signIn('/api/auth/login', 'nengxee', 'password123');
+    expect((await patch({ disabled: true }, fresh.cookie)).res.status).toBe(403);
+    await api(`/api/users/${uid}`, { method: 'DELETE' });
+  });
+
+  it('lets only admins change a username', async () => {
+    const su = await signIn('/api/auth/signup', 'kia', 'password123');
+    const other = await signIn('/api/auth/signup', 'tou', 'password123');
+    const rename = (uid: number, username: string, as = cookie) =>
+      api(`/api/users/${uid}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) }, as);
+
+    expect((await rename(su.body.id, 'kia.vang', su.cookie)).res.status).toBe(403); // not even their own
+    expect((await rename(su.body.id, 'TOU')).res.status).toBe(409); // taken, ignoring case
+    expect((await rename(su.body.id, 'x')).res.status).toBe(400);
+    const done = await rename(su.body.id, ' kia.vang ');
+    expect(done.body.username).toBe('kia.vang');
+    expect((await signIn('/api/auth/login', 'kia', 'password123')).res.status).toBe(401);
+    expect((await signIn('/api/auth/login', 'kia.vang', 'password123')).res.status).toBe(200);
+    expect((await api('/api/auth/me', {}, su.cookie)).body.username).toBe('kia.vang'); // still signed in
+    expect((await rename(su.body.id, 'KIA.VANG')).body.username).toBe('KIA.VANG'); // own name, new case
+    for (const u of [su, other]) await api(`/api/users/${u.body.id}`, { method: 'DELETE' });
+  });
+
+  it("doesn't bring back the default admin after it is renamed", async () => {
+    const self = (await api('/api/users')).body.find((u: { username: string }) => u.username === 'adminuser');
+    const rename = (username: string) =>
+      api(`/api/users/${self.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) });
+    expect((await rename('owner')).body.username).toBe('owner');
+    await seedDefaultAdmin(db); // what every server start does
+    expect((await signIn('/api/auth/login', 'adminuser', 'adminpassword')).res.status).toBe(401);
+    expect((await rename('adminuser')).body.username).toBe('adminuser');
+  });
+
+  it('adds the status column to a database made before it existed', async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lej-')), 'old.db');
+    const old = createClient({ url: `file:${file}` });
+    await old.execute(`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', must_change_password INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+    await old.execute("INSERT INTO users (username, password_hash, role) VALUES ('olduser', 'x', 'admin')");
+    old.close();
+    const upgraded = await openDb(`file:${file}`);
+    const rows = (await upgraded.execute('SELECT username, disabled FROM users')).rows;
+    expect(rows.map((r) => [r.username, Number(r.disabled)])).toEqual([['olduser', 0]]); // no default admin added
+    upgraded.close();
   });
 
   it('changes a password and clears the change-password flag', async () => {

@@ -59,7 +59,9 @@ import {
   findUserByName,
   getUser,
   listUsers,
+  renameUser,
   sessionUser,
+  setDisabled,
   setPassword,
   startSession,
   validatePassword,
@@ -183,7 +185,7 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
   // ---------------------------------------------------------------- accounts
 
   const me = (res: Response) => res.locals.user as User;
-  const publicUser = (u: User) => ({ id: u.id, username: u.username, role: u.role, mustChangePassword: u.mustChangePassword, created_at: u.created_at });
+  const publicUser = (u: User) => ({ id: u.id, username: u.username, role: u.role, mustChangePassword: u.mustChangePassword, disabled: u.disabled, created_at: u.created_at });
 
   app.post('/api/auth/signup', async (req, res) => {
     const { username, password } = req.body ?? {};
@@ -202,6 +204,8 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
       await new Promise((r) => setTimeout(r, 400)); // slow down password guessing
       throw new HttpError(401, 'Wrong username or password.');
     }
+    // Checked after the password, so this never tells a stranger which accounts exist.
+    if (found.user.disabled) throw new HttpError(403, 'This account is disabled. Ask an admin to turn it back on.');
     await startSession(db, found.user.id, req, res);
     res.json(publicUser(found.user));
   });
@@ -243,14 +247,36 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     res.json((await listUsers(db)).map(publicUser));
   });
 
+  // Change any of: role, username, disabled.
   app.patch('/api/users/:id', adminOnly, async (req, res) => {
     const userId = id(req.params.id);
-    const role = req.body?.role as Role;
-    if (role !== 'user' && role !== 'admin') throw new HttpError(400, 'Role must be user or admin.');
+    const body = req.body ?? {};
     const target = await getUser(db, userId);
     if (!target) throw new HttpError(404, 'That user no longer exists.');
-    if (target.id === me(res).id && role !== 'admin') throw new HttpError(400, "You can't remove your own admin role.");
-    await db.execute({ sql: 'UPDATE users SET role = ? WHERE id = ?', args: [role, userId] });
+    const self = target.id === me(res).id;
+
+    if (body.username !== undefined) {
+      const username = String(body.username).trim();
+      const e = validateUsername(username);
+      if (e) throw new HttpError(400, e);
+      const other = await findUserByName(db, username);
+      if (other && other.user.id !== userId) throw new HttpError(409, 'That username is taken. Choose another one.');
+    }
+    if (body.role !== undefined) {
+      if (body.role !== 'user' && body.role !== 'admin') throw new HttpError(400, 'Role must be user or admin.');
+      if (self && body.role !== 'admin') throw new HttpError(400, "You can't remove your own admin role.");
+    }
+    if (body.disabled !== undefined) {
+      if (typeof body.disabled !== 'boolean') throw new HttpError(400, 'disabled must be true or false.');
+      if (self && body.disabled) throw new HttpError(400, "You can't disable your own account.");
+      if (body.disabled && target.role === 'admin' && !target.disabled && (await countAdmins(db)) <= 1) {
+        throw new HttpError(400, "You can't disable the last admin who can log in.");
+      }
+    }
+
+    if (body.username !== undefined) await renameUser(db, userId, String(body.username));
+    if (body.role !== undefined) await db.execute({ sql: 'UPDATE users SET role = ? WHERE id = ?', args: [body.role as Role, userId] });
+    if (body.disabled !== undefined) await setDisabled(db, userId, body.disabled);
     res.json(publicUser((await getUser(db, userId))!));
   });
 
@@ -269,7 +295,7 @@ export function createApp(database: DB | Promise<DB>, label = 'database') {
     const userId = id(req.params.id);
     if (userId === me(res).id) throw new HttpError(400, "You can't delete your own account.");
     const target = await getUser(db, userId);
-    if (target?.role === 'admin' && (await countAdmins(db)) <= 1) throw new HttpError(400, "You can't delete the last admin.");
+    if (target?.role === 'admin' && !target.disabled && (await countAdmins(db)) <= 1) throw new HttpError(400, "You can't delete the last admin.");
     await endAllSessions(db, userId);
     await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [userId] });
     res.status(204).end();
