@@ -199,9 +199,10 @@ export function PreviousOuts() {
                 rows={6}
                 value={paste}
                 onChange={(e) => setPaste(e.target.value)}
-                placeholder={'12345678912345678900   01/25/2026\n12345678912345678900   02/26/2026'}
+                placeholder={'12345678912345678900 01/25/2026\n12345678912345678900=02/26/2026'}
                 autoFocus
               />
+              <span className="hint">Put a space or an equals sign (=) between the numbers and the date.</span>
             </label>
             {parsed && (
               <p className={`hint ${parsed.errors.length ? 'warn' : ''}`}>

@@ -90,4 +90,15 @@ describe('dates typed as 8 digits', () => {
       { lej: '12345678912345678900', date: '2026-05-18' },
     ]);
   });
+
+  it('accepts an equals sign between the numbers and the date, same as a space', () => {
+    const spaced = parseOutsText('12345678912345678900 02/22/2026');
+    const r = parseOutsText('12345678912345678900=02/22/2026\n12345678912345678900 = 02/23/2026\n02/24/2026=1234567891 2345678900\n12345678912345678900=02252026');
+    expect(r.errors).toEqual([]);
+    expect(r.outs[0]).toEqual(spaced.outs[0]);
+    expect(r.outs.map((o) => o.date)).toEqual(['2026-02-22', '2026-02-23', '2026-02-24', '2026-02-25']);
+    expect(r.outs.every((o) => o.lej === '12345678912345678900')).toBe(true);
+    // Still checked: 19 digits is refused
+    expect(parseOutsText('1234567891234567890=02/22/2026').errors[0]).toMatch(/needs exactly 20 digits \(found 19\)/);
+  });
 });

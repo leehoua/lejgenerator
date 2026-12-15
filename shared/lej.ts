@@ -353,7 +353,8 @@ export function formatOutDate(iso: string): string {
 
 /**
  * Parse pasted Previous outs, one per line: 20 digits (spaces allowed) and a date,
- * in either order, separated by spaces, tabs or commas (e.g. copied from Excel).
+ * in either order, separated by spaces, tabs, commas, semicolons or an equals sign
+ * ("12345678912345678900=02/22/2026"), e.g. copied from Excel.
  */
 export function parseOutsText(text: string): { outs: { lej: string; date: string }[]; errors: string[] } {
   const outs: { lej: string; date: string }[] = [];
@@ -364,14 +365,14 @@ export function parseOutsText(text: string): { outs: { lej: string; date: string
     let dateMatch = /(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})/.exec(line);
     // A date typed as 8 digits (05162026) must be its own word, before or after the numbers.
     if (!dateMatch) {
-      const words = line.split(/[\s,;]+/);
+      const words = line.split(/[\s,;=]+/);
       const last = words.at(-1) ?? '';
       const first = words[0] ?? '';
       if (words.length > 1 && /^\d{8}$/.test(last) && parseDate(last)) dateMatch = [last, last] as unknown as RegExpExecArray;
       else if (words.length > 1 && /^\d{8}$/.test(first) && parseDate(first)) dateMatch = [first, first] as unknown as RegExpExecArray;
     }
     const date = dateMatch ? parseDate(dateMatch[1]) : null;
-    const digits = (dateMatch ? line.replace(dateMatch[1], ' ') : line).replace(/[\s,;\t]/g, '');
+    const digits = (dateMatch ? line.replace(dateMatch[1], ' ') : line).replace(/[\s,;=]/g, '');
     if (!date) errors.push(`Line ${i + 1}: no valid date (use MM/DD/YYYY).`);
     else if (!/^\d{20}$/.test(digits)) errors.push(`Line ${i + 1}: needs exactly 20 digits (found ${digits.replace(/\D/g, '').length}).`);
     else outs.push({ lej: digits, date });
