@@ -60,7 +60,8 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
   const { selectedId, datasets, sessionFile } = useDatasets();
   const [rowCount, setRowCount] = useState(DEFAULT_ROWS);
   const [lej, setLej] = useState<ByRow>({});
-  const [catches, setCatches] = useState<ByRow>({});
+  /** The HTF typed for 2 Xuj Dhau los. Every other row's HTF comes from the row above it. */
+  const [htf2, setHtf2] = useState('');
   /** Date of the previous out a row's lej was filled from, if any. */
   const [source, setSource] = useState<ByRow>({});
   /** The row whose "Choose previous out" window is open. */
@@ -76,20 +77,26 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
   /** On screen the rows run 2, 3, 4 … from the top; the calculation still takes them highest first. */
   const shownRows = [...rows].reverse();
   const lejList = rows.map((r) => lej[r] ?? '');
-  const catchList = rows.map((r) => catches[r] ?? '');
+  /**
+   * A row's HTF. Row 2's is typed (it comes from the latest draw, which isn't on the board).
+   * Row r's, for r ≥ 3, is always the 4th, 5th and 6th digits of row r-1's 20 numbers, and
+   * stays empty until that row is complete. It can't be typed.
+   */
+  const catchOf = (r: number) => (r === 2 ? htf2 : isLej(lej[r - 1]) ? htfOf(lej[r - 1]!) : '');
+  const catchList = rows.map(catchOf);
 
   // What's still missing, in plain words, so GENERATE never fails on input.
   const missing = useMemo(() => {
     const out: string[] = [];
     rows.forEach((r) => {
       const l = lej[r] ?? '';
-      const c = catches[r] ?? '';
       if (!isLej(l)) out.push(`${r} Xuj Dhau los needs ${20 - digitCount(l) > 0 ? `${20 - digitCount(l)} more digit${20 - digitCount(l) === 1 ? '' : 's'}` : 'all 20 cells filled'}`);
-      if (!isHtf(c)) out.push(`${r} Xuj Dhau los needs its 3 HTF digits`);
+      // Other rows' HTF fill in once the row above is complete, which is already listed.
+      if (r === 2 && !isHtf(htf2)) out.push('2 Xuj Dhau los needs its 3 HTF digits');
     });
     return out;
-  }, [rows, lej, catches]);
-  const readyRows = rows.filter((r) => isLej(lej[r]) && isHtf(catches[r])).length;
+  }, [rowCount, lej, htf2]);
+  const readyRows = rows.filter((r) => isLej(lej[r]) && isHtf(catchOf(r))).length;
   const ready = missing.length === 0;
 
   const edited = () => {
@@ -97,28 +104,20 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
     setError('');
   };
 
-  /**
-   * Set one row's 20 numbers. Once they're complete, the next row down gets its HTF from them:
-   * row r's HTF ("Xuj r-1 HTF") is the 4th, 5th and 6th digits of row r-1's out. Row 2's
-   * HTF comes from the latest draw, which isn't on the board, so it's typed by hand.
-   */
+  /** Set one row's 20 numbers. The next row down takes its HTF from them (see catchOf). */
   const setLejRow = (row: number, value: string, fromDate = '') => {
     setLej((prev) => ({ ...prev, [row]: value }));
     setSource((prev) => ({ ...prev, [row]: fromDate }));
-    if (isLej(value)) setCatches((prev) => ({ ...prev, [row + 1]: htfOf(value) }));
     edited();
   };
 
-  const setHtfRow = (row: number, value: string) => {
-    setCatches((prev) => ({ ...prev, [row]: value }));
+  const setHtf2Row = (value: string) => {
+    setHtf2(value);
     edited();
   };
 
-  /** Add a row at the bottom, giving it its HTF from the row above if that's already filled in. */
+  /** Add a row at the bottom. Its HTF comes from the row above, like every row after 2. */
   const addRow = () => {
-    const added = rowCount + 2;
-    const above = lej[added - 1];
-    if (isLej(above) && !(catches[added] ?? '').trim()) setCatches((prev) => ({ ...prev, [added]: htfOf(above!) }));
     setRowCount(rowCount + 1);
     edited();
   };
@@ -126,22 +125,29 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
   usePrefill(prefill, 'main', (p) => {
     const nums = rowNumbers(p.lej.length);
     setRowCount(p.lej.length);
-    setLej((prev) => ({ ...prev, ...Object.fromEntries(nums.map((r, i) => [r, p.lej[i]])) }));
-    setCatches((prev) => ({ ...prev, ...Object.fromEntries(nums.map((r, i) => [r, p.catches[i]])) }));
+    const loaded: ByRow = Object.fromEntries(nums.map((r, i) => [r, p.lej[i]]));
+    setLej((prev) => ({ ...prev, ...loaded }));
+    setHtf2(p.catches[nums.indexOf(2)] ?? '');
     setSource({});
     setHtf(p.htf);
     setPrefix(p.prefix);
-    setNotice('Inputs loaded from History.');
+    // Older runs may have had an HTF typed by hand that differs from the row above.
+    const changed = nums.filter((r, i) => r !== 2 && p.catches[i] !== htfOf(loaded[r - 1] ?? ''));
+    setNotice(
+      changed.length
+        ? `Inputs loaded from History. The HTF for ${changed.sort((a, b) => a - b).map((r) => `${r} Xuj Dhau los`).join(', ')} now comes from the row above, so it differs from that run.`
+        : 'Inputs loaded from History.',
+    );
     edited();
   });
 
-  const hasInput = rows.some((r) => (lej[r] ?? '').trim() || (catches[r] ?? '').trim());
+  const hasInput = !!htf2.trim() || rows.some((r) => (lej[r] ?? '').trim());
 
   const clearRows = () => {
     if (!hasInput) return;
     if (!confirm(`Clear all ${rows.length} rows? Every lej and HTF you typed will be removed.`)) return;
     setLej({});
-    setCatches({});
+    setHtf2('');
     setSource({});
     setNotice('');
     edited();
@@ -214,7 +220,7 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
         }
       >
         <Status kind="info">{notice}</Status>
-        <p className="hint">Each row's HTF fills in from the 4th, 5th and 6th numbers of the row above it. Type the HTF for 2 Xuj Dhau los yourself.</p>
+        <p className="hint">Type the HTF for 2 Xuj Dhau los. Every other row's HTF fills in by itself from the 4th, 5th and 6th numbers of the row above it, and can't be typed.</p>
 
         <div className="board">
           <div className="board-row board-head" aria-hidden>
@@ -231,7 +237,7 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
             </div>
           </div>
           {shownRows.map((r, i) => {
-            const ok = isLej(lej[r]) && isHtf(catches[r]);
+            const ok = isLej(lej[r]) && isHtf(catchOf(r));
             return (
               <div className={`board-row ${ok ? 'is-ready' : ''}`} key={r}>
                 <div className="row-name">
@@ -243,7 +249,18 @@ export function LejGenerator({ prefill, onRun }: { prefill: Prefill | null; onRu
                   </button>
                 </div>
                 <DigitCells value={lej[r] ?? ''} onChange={(v) => setLejRow(r, v)} length={20} labels={LETTER_LABELS} ariaLabel={`${r} Xuj Dhau los lej`} autoFocus={i === 0} />
-                <DigitCells value={catches[r] ?? ''} onChange={(v) => setHtfRow(r, v)} length={3} labels={HTF_LABELS} ariaLabel={`${r} Xuj Dhau los HTF`} />
+                {r === 2 ? (
+                  <DigitCells value={htf2} onChange={setHtf2Row} length={3} labels={HTF_LABELS} ariaLabel="2 Xuj Dhau los HTF" />
+                ) : (
+                  <DigitCells
+                    value={catchOf(r)}
+                    readOnly
+                    length={3}
+                    labels={HTF_LABELS}
+                    ariaLabel={`${r} Xuj Dhau los HTF`}
+                    title={`Filled in from the 4th, 5th and 6th numbers of ${r - 1} Xuj Dhau los`}
+                  />
+                )}
               </div>
             );
           })}

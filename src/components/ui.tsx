@@ -51,9 +51,15 @@ export function DigitCells({
   ariaLabel,
   autoFocus,
   size = 'md',
+  readOnly = false,
+  title,
 }: {
   value: string;
-  onChange: (v: string) => void;
+  /** Not needed when readOnly. */
+  onChange?: (v: string) => void;
+  /** Shows the digits but can't be typed in or focused (filled in by the app). */
+  readOnly?: boolean;
+  title?: string;
   length: number;
   labels?: string[];
   ariaLabel: string;
@@ -63,12 +69,12 @@ export function DigitCells({
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const chars = Array.from({ length }, (_, i) => (/\d/.test(value[i] ?? '') ? value[i] : ''));
 
-  const emit = (next: string[]) => onChange(next.map((c) => c || ' ').join('').replace(/\s+$/, ''));
+  const emit = (next: string[]) => onChange?.(next.map((c) => c || ' ').join('').replace(/\s+$/, ''));
 
   const focusCell = (i: number) => {
     if (i >= 0 && i < length) return refs.current[i]?.focus();
     if (i >= length) {
-      const all = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-cell]:not([disabled])'));
+      const all = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-cell]:not([disabled]):not([readonly])'));
       all[all.indexOf(refs.current[length - 1]!) + 1]?.focus();
     }
   };
@@ -119,7 +125,7 @@ export function DigitCells({
   };
 
   return (
-    <div className={`cells cells-${length} ${size}`} role="group" aria-label={ariaLabel}>
+    <div className={`cells cells-${length} ${size}${readOnly ? ' readonly' : ''}`} role="group" aria-label={readOnly ? `${ariaLabel} (filled in automatically)` : ariaLabel} title={title}>
       {chars.map((c, i) => (
         <input
           key={i}
@@ -128,15 +134,17 @@ export function DigitCells({
           }}
           data-cell
           value={c}
+          readOnly={readOnly}
+          tabIndex={readOnly ? -1 : undefined}
           placeholder={labels?.[i]}
           inputMode="numeric"
           autoComplete="off"
           aria-label={`${ariaLabel}, ${labels?.[i] ?? i + 1}`}
           autoFocus={autoFocus && i === 0}
-          onFocus={(e) => e.target.select()}
-          onChange={(e) => onInput(i, e.target.value)}
-          onKeyDown={(e) => onKeyDown(i, e)}
-          onPaste={(e) => onPaste(i, e)}
+          onFocus={readOnly ? undefined : (e) => e.target.select()}
+          onChange={readOnly ? undefined : (e) => onInput(i, e.target.value)}
+          onKeyDown={readOnly ? undefined : (e) => onKeyDown(i, e)}
+          onPaste={readOnly ? undefined : (e) => onPaste(i, e)}
         />
       ))}
     </div>
